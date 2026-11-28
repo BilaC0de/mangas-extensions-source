@@ -1,40 +1,19 @@
-() => {
-    const MAX_PADDING = 64;
-    const fetched = [];
-    new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-            if (entry.name.includes('/WP-manga/data/') && entry.responseStatus === 200) fetched.push([entry.name, entry.decodedBodySize]);
-        }
-    }).observe({ type: 'resource', buffered: true });
-
-    const inOrder = async (slots) => {
-        const sizes = await Promise.all(
-            slots.map((image) =>
-                fetch(image.src)
-                    .then((response) => response.blob())
-                    .then((blob) => blob.size),
-            ),
-        );
-        const matches = (padding) => {
-            const left = [...fetched];
-            const urls = [];
-            for (const size of sizes) {
-                const index = left.findIndex(([, fetchedSize]) => fetchedSize === size - padding);
-                if (index < 0) return null;
-                urls.push(left.splice(index, 1)[0][0]);
-            }
-            return urls;
-        };
-        for (let padding = 0; padding <= MAX_PADDING; padding++) {
-            const urls = matches(padding);
-            if (urls) return urls;
-        }
-        throw new Error();
-    };
+(startSize) => {
+    const fingerprint = (image) =>
+        fetch(image.src)
+            .then((response) => response.blob())
+            .then((blob) => blob.slice(0, startSize).arrayBuffer())
+            .then((buffer) =>
+                crypto.subtle.digest('SHA-256', buffer).then((hash) => ({
+                    length: buffer.byteLength,
+                    hash: [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+                })),
+            );
 
     let pages = null;
     let state = '';
     let changedAt = 0;
+    let solvedAt = 0;
     return () => {
         if (document.readyState !== 'complete') return null;
         const snapshot = (list) => ({
@@ -48,9 +27,9 @@
         const shown = [...document.images].filter((image) => image.src.startsWith('blob:'));
         const slots = shown.length ? [...shown[0].parentElement.parentElement.querySelectorAll('img')] : [];
         const pending = slots.filter((image) => !image.src.startsWith('blob:'));
-        const loaded = slots.length && !pending.length && fetched.length >= slots.length;
+        const loaded = slots.length && !pending.length;
         if (loaded && state !== 'ordering') {
-            inOrder(slots).then(
+            Promise.all(slots.map(fingerprint)).then(
                 (list) => {
                     pages = list;
                 },
@@ -60,11 +39,18 @@
             );
         }
         pending[0]?.scrollIntoView({ block: 'center' });
-        const now = loaded ? 'ordering' : `${shown.length}/${slots.length}/${fetched.length}`;
+        const tokens = [...document.querySelectorAll('[name="cf-turnstile-response"]')];
+        const gate = tokens.some((input) => !input.value) ? 'gate' : '';
+        const now = loaded ? 'ordering' : `${shown.length}/${slots.length}${gate}`;
         if (now !== state) {
             state = now;
             changedAt = Date.now();
         }
-        return Date.now() - changedAt > 20000 ? snapshot([]) : null;
+        if (!gate && Date.now() - changedAt > 20000) return snapshot([]);
+        if (!slots.length && tokens.some((input) => input.value)) {
+            solvedAt ||= Date.now();
+            if (Date.now() - solvedAt > 3000) return { ...snapshot([]), reload: true };
+        }
+        return null;
     };
 }
