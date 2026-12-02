@@ -537,7 +537,7 @@ use case. Each lib is self-documented via KDoc comments in its Kotlin source fil
 
 | Module                                                                                                    | Description                                                                             |
 |-----------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| [`lib-aessiv`](https://github.com/keiyoushi/extensions-source/tree/main/lib/aessiv)                       | AES-SIV (RFC 5297) and AES-GCM-SIV (RFC 8452) AEAD decryption                           |
+| [`lib-aessiv`](https://github.com/keiyoushi/extensions-source/tree/main/lib/aessiv)                       | AES-SIV, AES-GCM-SIV, AEGIS, (X)ChaCha20/XSalsa20-Poly1305 and AES-CBC-HMAC decryption  |
 | [`lib-cronet`](https://github.com/keiyoushi/extensions-source/tree/main/lib/cronet)                       | Sends requests through the device's Cronet, for Chrome's TLS and HTTP/2                 |
 | [`lib-dataimage`](https://github.com/keiyoushi/extensions-source/tree/main/lib/dataimage)                 | Decodes base64 `data:image` strings into mock URLs that OkHttp can handle               |
 | [`lib-e4p`](https://github.com/keiyoushi/extensions-source/tree/main/lib/e4p)                             | Decodes and decrypts E4P-format manga page archives (TIFF/XEBP)                         |
@@ -546,7 +546,6 @@ use case. Each lib is self-documented via KDoc comments in its Kotlin source fil
 | [`lib-imagedecoder`](https://github.com/keiyoushi/extensions-source/tree/main/lib/imagedecoder)           | Decodes images to a `Bitmap` with the host app's decoder (AVIF, JPEG XL, HEIF)          |
 | [`lib-lzstring`](https://github.com/keiyoushi/extensions-source/tree/main/lib/lzstring)                   | LZ-String decompression and compression                                                 |
 | [`lib-publus`](https://github.com/keiyoushi/extensions-source/tree/main/lib/publus)                       | Handles Publus DRM-protected reader decryption, unscrambling, and page loading          |
-| [`lib-secretstream`](https://github.com/keiyoushi/extensions-source/tree/main/lib/secretstream)           | ChaCha20/Poly1305/X25519 cryptography for secret-stream encrypted sources               |
 | [`lib-speedbinb`](https://github.com/keiyoushi/extensions-source/tree/main/lib/speedbinb)                 | Processes, decrypts, and descrambles SpeedBinb reader payloads                          |
 | [`lib-synchrony`](https://github.com/keiyoushi/extensions-source/tree/main/lib/synchrony)                 | JavaScript deobfuscation via the Synchrony engine (QuickJS sandbox)                     |
 | [`lib-textinterceptor`](https://github.com/keiyoushi/extensions-source/tree/main/lib/textinterceptor)     | Renders plain text or HTML as a PNG image page                                          |
@@ -1193,6 +1192,43 @@ Both are suspend `OkHttpClient` extensions that take the source's own `headers` 
 Entry names are read as UTF-8 unless the archive stores them in a local charset without flagging them, as Japanese archivers often do with Shift-JIS. Pass that charset for those: `client.zipDirectory(zipUrl, charset = Charset.forName("MS932"))`. Names the archive flags as UTF-8, or that carry a matching Info-ZIP Unicode Path field, are still read as UTF-8.
 
 To serve entries as pages from an image interceptor, which can't suspend, put the entry's fields in the page URL (`localHeaderAllowance` too, for long names) and read it with the blocking building blocks: `chain.proceed(request.newBuilder().range(dataRange(offset, compressedSize, localHeaderAllowance)).build())`, then `readEntry(response.rangeSource(), compressedSize, method)`; `rangeSource()` throws an `IOException` when the server ignored the Range header. Malformed or encrypted entries throw `ZipException`, an `IOException`, so they fail the image load like any network error.
+
+##### Firestore - `Firestore` / `structuredQuery` / `fieldsAs`
+
+For sites that read a public Firebase Firestore database, the `keiyoushi.firestore` package reads it anonymously, the way the site's web client does, and hands back each document's fields as plain JSON:
+
+```kotlin
+import keiyoushi.firestore.Firestore
+import keiyoushi.firestore.ListenTarget
+import keiyoushi.firestore.structuredQuery
+
+private val firestore = Firestore(
+    PROJECT_ID,
+    apiKey = API_KEY,
+    appId = APP_ID, // only needed for listen
+    client = { client },
+    headers = { headers },
+)
+
+// One document, read into a @Serializable DTO:
+val manga = firestore.getDocument("manga/$id").fieldsAs<MangaDto>()
+
+// A whole collection, following every page:
+val all = firestore.listAllDocuments("manga", mask = listOf("title", "cover"))
+    .map { it.id to it.fieldsAs<MangaDto>() }
+
+// A query under a parent document:
+val query = structuredQuery("chapters") {
+    where(eq("public", true))
+    orderBy("number", descending = true)
+}
+val chapters = firestore.runQuery(query, parent = "manga/$id")
+
+// Through the Listen channel:
+val viaListen = firestore.listen(listOf(ListenTarget.document("manga/$id")))
+```
+
+Take `projectId`, `apiKey` and `appId` from the site's Firebase config. Paths are relative to the database's `documents` root. `listen` reads through the web SDK's Listen channel and keeps working for projects whose REST quota is spent (REST answers `RESOURCE_EXHAUSTED`). Errors throw `FirestoreException`, an `IOException`; check its `status` (`NOT_FOUND`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, ...) to tell them apart. Each call takes an optional `headers` that replaces the constructor's, e.g. for a signed-in session.
 
 ##### Jsoup helpers - `asJsoup` / `attrOrNull` / `textOrNull`
 
