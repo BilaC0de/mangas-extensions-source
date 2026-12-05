@@ -33,20 +33,18 @@ internal class LibraryPage(
 
 @Serializable
 internal class SeriePage(
+    val url: String,
     val title: String,
     val cover: String?,
     val synopsis: String?,
     val info: Info?,
-    val infoTab: Point?,
+    val infoTab: Boolean,
     val types: List<String>,
     val teams: List<String>,
     val rating: String?,
     val chapterCount: Int?,
-    val page: Int,
     val chapters: List<Row>,
-    val next: Point?,
-    val viewport: Viewport,
-    val scale: Float,
+    val next: Boolean,
 ) {
     @Serializable
     class Info(
@@ -71,9 +69,6 @@ internal class SeriePage(
 
 @Serializable
 internal class Point(val x: Float, val y: Float, val clear: Boolean)
-
-@Serializable
-internal class Viewport(val width: Float, val height: Float)
 
 @Serializable
 internal class ReaderPage(

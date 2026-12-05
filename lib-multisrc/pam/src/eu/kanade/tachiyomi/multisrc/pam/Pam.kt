@@ -123,25 +123,56 @@ abstract class Pam :
         var synopsis: String? = null
         val rows = linkedMapOf<String, SeriePage.Row>()
         var lastFirst: String? = null
-        var tappedFor = 0
+        var lastClickedFirst: String? = null
+        var lastInfoTapAt = 0L
+        var lastNextActionAt = 0L
+        var infoActionPending = false
+        var nextActionPendingFor: String? = null
 
         val serie = siteView.drive(getMangaUrl(manga), "(${siteView.asset("serie.js")})()") { _, result ->
             val page = result.parseAs<SeriePage>()
-            if (page.synopsis != null) synopsis = page.synopsis
-            // Status, year and alternative titles are on the Information tab
-            page.infoTab?.let { return@drive touch(page, it) }
-            if (page.info == null || !withChapters) return@drive if (page.info != null) Step.Done(page) else Step.Wait
-            if (page.chapterCount == 0) return@drive Step.Done(page)
-            val first = page.chapters.firstOrNull()?.path ?: return@drive Step.Wait
-            if (first != lastFirst && page.page > tappedFor) {
+            val first = page.chapters.firstOrNull()?.path
+            if (first != null && first != lastFirst) {
                 lastFirst = first
-                tappedFor = page.page
+                lastClickedFirst = null
+                nextActionPendingFor = null
+                lastNextActionAt = 0L
                 page.chapters.forEach { rows[it.path] = it }
             }
+            if (page.synopsis != null) synopsis = page.synopsis
+            if (page.info != null) infoActionPending = false
+            // Status, year and alternative titles are on the Information tab
+            if (page.infoTab) {
+                val now = System.currentTimeMillis()
+                if (!infoActionPending && now - lastInfoTapAt >= INFO_TAP_RETRY_MS) {
+                    lastInfoTapAt = now
+                    infoActionPending = true
+                    return@drive clickSerieControl("info") {
+                        infoActionPending = false
+                        lastInfoTapAt = System.currentTimeMillis()
+                    }
+                }
+                return@drive Step.Wait
+            }
+            if (page.info == null || !withChapters) return@drive if (page.info != null) Step.Done(page) else Step.Wait
+            if (page.chapterCount == 0) return@drive Step.Done(page)
+            if (first == null) return@drive Step.Wait
             when {
-                page.next != null && tappedFor == page.page -> touch(page, page.next)
-                page.next == null && tappedFor == page.page -> Step.Done(page)
-                else -> Step.Wait
+                page.next && nextActionPendingFor == first -> Step.Wait
+                page.next && (lastClickedFirst != first || System.currentTimeMillis() - lastNextActionAt >= NEXT_ACTION_RETRY_MS) -> {
+                    val now = System.currentTimeMillis()
+                    lastClickedFirst = first
+                    nextActionPendingFor = first
+                    lastNextActionAt = now
+                    clickSerieControl("next") {
+                        if (nextActionPendingFor == first) {
+                            nextActionPendingFor = null
+                            lastNextActionAt = System.currentTimeMillis()
+                        }
+                    }
+                }
+                page.next -> Step.Wait
+                else -> Step.Done(page)
             }
         }
 
@@ -190,20 +221,11 @@ abstract class Pam :
         return SMangaUpdate(details, chapters)
     }
 
-    /** Taps [point] once nothing covers it, scrolling it to the upper part of the screen first. */
-    private fun WebViewScope<SeriePage>.touch(page: SeriePage, point: Point): Step<SeriePage> {
-        val height = page.viewport.height
-        return Step.Act { done ->
-            if (point.clear) {
-                tap(page.scale, point.x, point.y)
-                later(TAP_WAIT_MS, done)
-            } else {
-                val travel = (point.y - height * 0.3f).coerceIn(-height * 0.7f, height * 0.7f)
-                val from = if (travel > 0) height * 0.85f else height * 0.15f
-                swipe(page.scale, page.viewport.width * 0.2f, from, page.viewport.width * 0.2f, from - travel)
-                later(SWIPE_WAIT_MS, done)
-            }
-        }
+    /** Triggers the same control the page reader found while inspecting the rendered DOM. */
+    private fun WebViewScope<SeriePage>.clickSerieControl(action: String, onResult: () -> Unit): Step<SeriePage> = Step.Act { done ->
+        val script = "(${siteView.asset("serie.js")})(\"$action\")"
+        evaluateJs(script) { onResult() }
+        later(DOM_ACTION_WAIT_MS, done)
     }
 
     /** The age the site's chapter list shows, in any of its languages, as milliseconds. */
@@ -283,8 +305,9 @@ private const val PAGE_FRAGMENT = "pam-page-"
 private const val COVER_FRAGMENT = "pam-cover"
 private const val MAX_CAPTURES = 2
 private val PAGE_TIMEOUT = 5.minutes
-private const val TAP_WAIT_MS = 1200L
-private const val SWIPE_WAIT_MS = 900L
+private const val DOM_ACTION_WAIT_MS = 400L
+private const val NEXT_ACTION_RETRY_MS = 5000L
+private const val INFO_TAP_RETRY_MS = 5000L
 private const val SHOW_PREMIUM_PREF = "pref_show_premium_chapters"
 private const val OLD_HIDE_PREMIUM_PREF = "pref_hide_premium_chapters"
 

@@ -33,8 +33,8 @@ internal sealed interface Step<out T> {
 }
 
 /**
- * Opens the site's pages in a WebView shown on its own display, reads what they render and acts on them only with
- * touches, so nothing is added to the page.
+ * Opens the site's pages in a WebView shown on its own display, reads what they render and makes scoped actions on
+ * the page controls when needed.
  */
 internal class SiteView(
     baseUrl: String,
