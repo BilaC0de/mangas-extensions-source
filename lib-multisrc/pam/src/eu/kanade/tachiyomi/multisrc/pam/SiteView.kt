@@ -39,6 +39,7 @@ internal sealed interface Step<out T> {
 internal class SiteView(
     baseUrl: String,
     private val userAgent: () -> String,
+    private val originMatchedHeaders: () -> Map<String, String>,
 ) {
     private val baseHttpUrl = baseUrl.toHttpUrl()
 
@@ -141,6 +142,9 @@ internal class SiteView(
                     }
                 }
                 addJavaScriptOnEvent(script, InjectionEvent.DOCUMENT_START, world, siteOrigins)
+                if (originMatchedHeaderSupported) {
+                    originMatchedHeaders().forEach { (name, value) -> setOriginMatchedHeader(name, value, siteOrigins) }
+                }
                 loadUrl(url)
             }
         } catch (e: CancellationException) {

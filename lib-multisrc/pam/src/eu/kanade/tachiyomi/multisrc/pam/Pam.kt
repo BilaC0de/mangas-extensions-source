@@ -58,7 +58,9 @@ abstract class Pam :
         addInterceptor(::pageInterceptor)
     }
 
-    private val siteView = SiteView(baseUrl) { headers["User-Agent"]!! }
+    private val siteView = SiteView(baseUrl, { headers["User-Agent"]!! }, ::webViewOriginMatchedHeaders)
+
+    protected open fun webViewOriginMatchedHeaders(): Map<String, String> = emptyMap()
 
     override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", popularFilters)
 
