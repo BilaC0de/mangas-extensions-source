@@ -46,7 +46,9 @@ internal class SiteView(
     // The reader marks its pages with an image from the www host
     private val siteOrigins = setOf("${baseHttpUrl.scheme}://${baseHttpUrl.host}")
 
-    private val allowedHosts = setOf(baseHttpUrl.host, "www.${baseHttpUrl.host.removePrefix("www.")}", TURNSTILE_HOST)
+    private val assetHost = "korea.${baseHttpUrl.host.removePrefix("www.")}"
+
+    private val allowedHosts = setOf(baseHttpUrl.host, "www.${baseHttpUrl.host.removePrefix("www.")}", assetHost, TURNSTILE_HOST)
 
     private val pacing = Mutex()
 

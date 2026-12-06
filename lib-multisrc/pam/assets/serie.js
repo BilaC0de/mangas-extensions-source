@@ -14,10 +14,15 @@
     const links = (el, selector) => (el ? [...new Set([...el.querySelectorAll(selector)].map(text).filter(Boolean))] : []);
 
     // Synopsis and Information tabs, above the open panel
-    const tabs = [...main.querySelectorAll('div > button:first-child + button:last-child')].find((button) =>
+    const oldTab = [...main.querySelectorAll('div > button:first-child + button:last-child')].find((button) =>
         button.parentElement.nextElementSibling?.matches('p, div'),
     );
-    const panel = tabs?.parentElement.nextElementSibling;
+    const tabGroup = oldTab?.parentElement ??
+        [...main.querySelectorAll('div')].find(
+            (group) => group.querySelectorAll('button').length === 2 && group.nextElementSibling?.matches('p, div'),
+        );
+    const tabs = oldTab ?? tabGroup?.querySelector('button:last-of-type');
+    const panel = tabGroup?.nextElementSibling;
     const fields = [...main.querySelectorAll('div > span:first-child + span')];
     const field = (names) => fields.find((value) => names.includes(text(value.previousElementSibling)));
     const infoRows = panel?.matches('div')
@@ -56,7 +61,9 @@
         (row) => row.children.length >= 2 && row.lastElementChild.children.length >= 2,
     );
     const chapterSection = rows[0]?.parentElement?.parentElement;
-    const nextButton = chapterSection?.lastElementChild?.querySelector('div > button:last-child');
+    const pagination = chapterSection?.lastElementChild;
+    const pagerButtons = pagination?.querySelectorAll('button');
+    const nextButton = pagination?.querySelector('div > button:last-child') ?? pagerButtons?.[pagerButtons.length - 1];
 
     if (action === 'info') {
         if (!tabs) return { clicked: false };
