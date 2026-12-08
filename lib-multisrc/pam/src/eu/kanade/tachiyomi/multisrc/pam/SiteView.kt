@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.security.SecureRandom
@@ -40,6 +41,7 @@ internal class SiteView(
     baseUrl: String,
     private val userAgent: () -> String,
     private val originMatchedHeaders: () -> Map<String, String>,
+    private val client: () -> OkHttpClient,
 ) {
     private val baseHttpUrl = baseUrl.toHttpUrl()
 
@@ -69,6 +71,7 @@ internal class SiteView(
         width: Int? = null,
         height: Int? = null,
         timeout: Duration = WEBVIEW_TIMEOUT,
+        patchReaderRoot: Boolean = false,
         step: WebViewScope<T>.(Surface, JsonObject) -> Step<T>,
     ): T {
         pacing.withLock {
@@ -104,6 +107,29 @@ internal class SiteView(
                     when {
                         host != null && host !in allowedHosts -> blockedResponse()
                         request.isForMainFrame && host != null && request.url.encodedPath != page -> blockedResponse()
+                        patchReaderRoot && host == baseHttpUrl.host &&
+                            request.url.encodedPath?.let { it.startsWith(READER_ASSETS_PATH) && it.endsWith(".js") } == true -> {
+                            val response = proxyRequest(request, client())
+                                ?: throw IOException("The site's reader asset could not be proxied")
+                            val body = response.data?.use { it.readBytes() }
+                                ?: throw IOException("The site's reader asset could not be read")
+                            val script = body.toString(Charsets.UTF_8)
+                            val matches = CLOSED_ATTACH_CALL.findAll(script).toList()
+                            if (matches.size > 1) {
+                                throw IOException("The site's reader script changed")
+                            }
+                            val patched = matches.singleOrNull()?.let { match ->
+                                script.replaceRange(match.range, "(${match.groupValues[2]}.setAttribute(\"data-pam-reader-root\",\"\"),${match.groupValues[1]}(\"attach\",${match.groupValues[2]},[{__proto__:null,mode:\"open\"}]))")
+                            } ?: script
+                            WebResourceResponse(
+                                response.mimeType,
+                                response.encoding,
+                                response.statusCode,
+                                response.reasonPhrase,
+                                response.responseHeaders?.filterKeys { !it.equals("Content-Length", ignoreCase = true) },
+                                ByteArrayInputStream(patched.toByteArray(Charsets.UTF_8)),
+                            )
+                        }
                         else -> null
                     }
                 }
@@ -172,6 +198,8 @@ internal class SiteView(
 }
 
 private const val TURNSTILE_HOST = "challenges.cloudflare.com"
+private const val READER_ASSETS_PATH = "/build/assets/"
+private val CLOSED_ATTACH_CALL = Regex("""([A-Za-z_$][\w$]*)\("attach",([A-Za-z_$][\w$]*),\[\{__proto__:null,mode:"closed"\}\]\)""")
 private val LOAD_INTERVAL = 2.seconds
 private val BACKOFF = 5.minutes
 private val CHALLENGE_WAIT = 30.seconds

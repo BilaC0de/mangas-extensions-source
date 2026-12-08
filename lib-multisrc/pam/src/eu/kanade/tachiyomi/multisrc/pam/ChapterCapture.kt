@@ -72,7 +72,14 @@ internal class ChapterCapture(
         dir.deleteRecursively()
     }
 
-    private suspend fun run() = view.drive(url, "(${view.asset("plates.js")})($SETTLE_MS)", FRAME_WIDTH, frameHeight, CAPTURE_TIMEOUT) { surface, snapshot ->
+    private suspend fun run() = view.drive(
+        url,
+        "((window.__pamReaderPlates ??= (${view.asset("plates.js")})($SETTLE_MS))())",
+        FRAME_WIDTH,
+        frameHeight,
+        CAPTURE_TIMEOUT,
+        patchReaderRoot = true,
+    ) { surface, snapshot ->
         step(surface, snapshot.parseAs())
     }
 
@@ -98,6 +105,7 @@ internal class ChapterCapture(
                 return Step.Wait
             }
             "locked" -> throw IOException(LOCKED)
+            "hidden" -> throw IOException(HIDDEN)
         }
         if (!pageCount.isCompleted) {
             if (reader.plates.none { it.drawn }) return waitForDraw()
@@ -252,6 +260,7 @@ private const val MAX_DISMISSALS = 3
 private const val TAP_WAIT_MS = 800L
 private val CHECK_WAIT = 30.seconds
 private const val LOCKED = "This chapter needs an account or a subscription on the site, log in via WebView"
+private const val HIDDEN = "The site's reader changed and this extension can no longer read its pages, open in WebView"
 private const val MAX_STUCK = 4
 private const val EDGE = 4f
 private const val SWIPE_MARGIN = 0.04f

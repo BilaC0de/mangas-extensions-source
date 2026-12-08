@@ -58,7 +58,7 @@ abstract class Pam :
         addInterceptor(::pageInterceptor)
     }
 
-    private val siteView = SiteView(baseUrl, { headers["User-Agent"]!! }, ::webViewOriginMatchedHeaders)
+    private val siteView = SiteView(baseUrl, { headers["User-Agent"]!! }, ::webViewOriginMatchedHeaders) { client }
 
     protected open fun webViewOriginMatchedHeaders(): Map<String, String> = emptyMap()
 
