@@ -1,18 +1,18 @@
 package eu.kanade.tachiyomi.extension.tr.hattoriscans
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.firstInstanceOrNull
@@ -26,6 +26,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.text.Collator
@@ -44,16 +45,16 @@ abstract class HattoriScans : KeiSource() {
         addInterceptor(::resignExpiredPage)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/latest", Fetch.DOCUMENT).asJsoup()
         // Skeleton placeholders share the card class but have no title
         val mangas = document.select(".latest-poster:has(h3)").map { card ->
             SManga.create().apply {
                 url = card.selectFirst("a[style]")!!.absUrl("href").toHttpUrl().pathSegments[1]
                 title = card.selectFirst("h3")!!.text()
-                thumbnail_url = COVER_URL_REGEX.find(card.selectFirst("a[style]")!!.attr("style"))
+                thumbnailUrl = COVER_URL_REGEX.find(card.selectFirst("a[style]")!!.attr("style"))
                     ?.groupValues?.get(1)?.let { baseUrl + it }
             }
         }
@@ -114,7 +115,7 @@ abstract class HattoriScans : KeiSource() {
 
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/manga/${chapter.memo.getString("manga")}/${chapter.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -167,7 +168,14 @@ abstract class HattoriScans : KeiSource() {
         val now = Clock.System.now()
         resigned?.let { if (it.chapterUrl == chapterUrl && now - it.fetchedAt < RESIGNED_TTL) return it.urls }
         val urls = try {
-            val response = client.newCall(GET(chapterUrl, headers).newBuilder().fetch(Fetch.DOCUMENT).build()).execute()
+            val response = client.newCall(
+                Request.Builder()
+                    .url(chapterUrl)
+                    .headers(headers)
+                    .cacheControl(DEFAULT_CACHE_CONTROL)
+                    .fetch(Fetch.DOCUMENT)
+                    .build(),
+            ).execute()
             if (!response.isSuccessful) {
                 response.close()
                 throw IOException("HTTP error ${response.code}")

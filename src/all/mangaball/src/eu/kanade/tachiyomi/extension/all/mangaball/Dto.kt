@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.all.mangaball
 
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
@@ -42,7 +42,7 @@ class MangaDto(
         return SManga.create().apply {
             url = slug
             title = name
-            thumbnail_url = image?.url
+            thumbnailUrl = image?.url
             memo = buildJsonObject { put("id", id) }
         }
     }
@@ -69,7 +69,7 @@ class TitleDto(
     fun toSManga(): SManga = SManga.create().apply {
         url = slug
         title = name
-        thumbnail_url = image?.url
+        thumbnailUrl = image?.url
         genre = tags.joinToString { it.name }
         author = this@TitleDto.author.joinToString { it.name }
         description = MarkdownDescription.Builder()
@@ -80,11 +80,11 @@ class TitleDto(
             .build()
         memo = buildJsonObject { put("id", id) }
         this.status = when (this@TitleDto.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 }
@@ -159,10 +159,10 @@ class ChapterDto(
         return SChapter.create().apply {
             url = id
             name = buildString {
-                if (volume > 0) {
-                    append("Vol. ", volume.toString().removeSuffix(".0"), " ")
+                if (this@ChapterDto.volume > 0) {
+                    append("Vol. ", this@ChapterDto.volume.toString().removeSuffix(".0"), " ")
                 }
-                val numberStr = number.toString().removeSuffix(".0")
+                val numberStr = this@ChapterDto.number.toString().removeSuffix(".0")
                 if (chapterName.contains(numberStr)) {
                     append(chapterName)
                 } else {
@@ -172,10 +172,10 @@ class ChapterDto(
                     }
                 }
             }
-            if (number != null) {
-                chapter_number = number
+            if (this@ChapterDto.number != null) {
+                chapterNumber = this@ChapterDto.number
             }
-            date_upload = dateFormat.tryParseDateTime(createdAt, ZoneOffset.UTC)
+            dateUpload = dateFormat.tryParseDateTime(createdAt, ZoneOffset.UTC)
             scanlator = group?.name
         }
     }

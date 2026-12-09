@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.en.luminaretranslations
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParseZonedDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -27,7 +27,7 @@ class EntryData(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@EntryData.title
-        thumbnail_url = coverImage
+        thumbnailUrl = coverImage
     }
 }
 
@@ -51,13 +51,13 @@ class ChapterData(
     @SerialName("published_at") private val publishedAt: String?,
 ) {
     fun toSChapter(entrySlug: String) = SChapter.create().apply {
-        val chapterNum = if (number % 1f == 0f) number.toInt() else number
+        val chapterNum = if (this@ChapterData.number % 1f == 0f) this@ChapterData.number.toInt() else this@ChapterData.number
         url = id.toString()
         memo = buildJsonObject { put("seriesSlug", entrySlug) }
         name = (title?.takeIf { it.isNotBlank() } ?: "Chapter $chapterNum") +
             (subtitle?.takeIf { it.isNotBlank() }?.let { " - $it" } ?: "")
-        chapter_number = number
-        date_upload = dateFormat.tryParseZonedDateTime(publishedAt)
+        chapterNumber = this@ChapterData.number
+        dateUpload = dateFormat.tryParseZonedDateTime(publishedAt)
     }
 }
 

@@ -6,15 +6,15 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.extractNextJsRsc
@@ -56,14 +56,14 @@ abstract class PoseidonScans :
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val apiResponse = client.get("$baseUrl/api/manga/lastchapters?limit=16&page=$page", Fetch.XHR).parseAs<LatestApiResponse>()
 
         val mangas = apiResponse.data.map { apiManga ->
             SManga.create().apply {
                 title = apiManga.title
                 url = "/serie/${apiManga.slug}"
-                thumbnail_url = apiManga.slug.toApiCoverUrl() + ".webp"
+                thumbnailUrl = apiManga.slug.toApiCoverUrl() + ".webp"
             }
         }
         val hasNextPage = mangas.size == 16
@@ -73,7 +73,7 @@ abstract class PoseidonScans :
     // ============================== Popular ===============================
 
     // The RSC home page only contains ~5 featured manga, so we use the full paginated list instead.
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = baseUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("series")
             addQueryParameter("sortBy", "popular")
@@ -85,7 +85,7 @@ abstract class PoseidonScans :
 
     // =========================== Manga Details ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -101,7 +101,7 @@ abstract class PoseidonScans :
 
         return SManga.create().apply {
             title = mangaDto.title
-            thumbnail_url = "$baseUrl/api/covers/${mangaDto.slug}.webp"
+            thumbnailUrl = "$baseUrl/api/covers/${mangaDto.slug}.webp"
             author = mangaDto.author
             artist = mangaDto.artist
 
@@ -117,12 +117,12 @@ abstract class PoseidonScans :
         }
     }
 
-    private fun parseStatus(statusString: String?): Int = when (statusString?.trim()?.lowercase(Locale.FRENCH)) {
-        "en cours" -> SManga.ONGOING
-        "terminé" -> SManga.COMPLETED
-        "en pause", "hiatus" -> SManga.ON_HIATUS
-        "annulé", "abandonné" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+    private fun parseStatus(statusString: String?): SManga.Status = when (statusString?.trim()?.lowercase(Locale.FRENCH)) {
+        "en cours" -> SManga.Status.ONGOING
+        "terminé" -> SManga.Status.COMPLETED
+        "en pause", "hiatus" -> SManga.Status.ON_HIATUS
+        "annulé", "abandonné" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     // ============================== Chapters ==============================
@@ -186,10 +186,10 @@ abstract class PoseidonScans :
                 setUrlWithoutDomain(
                     "/serie/${mangaPageDto.manga.slug}/chapter/$chapterNumberString",
                 )
-                date_upload = ch.createdAt.toEpochMilliseconds()
-                chapter_number = ch.number
+                dateUpload = ch.createdAt.toEpochMilliseconds()
+                chapterNumber = ch.number
             }
-        }.sortedByDescending { it.chapter_number }
+        }.sortedByDescending { it.chapterNumber }
     }
 
     fun formatTimestamp(timestamp: Long): String = DateTimeFormatter.ofPattern("dd MMMM HH:mm", Locale.getDefault())
@@ -262,7 +262,7 @@ abstract class PoseidonScans :
             SManga.create().apply {
                 setUrlWithoutDomain(href)
                 this.title = title
-                thumbnail_url = thumbnailUrlPath?.takeIf { it.isNotBlank() }?.toApiCoverUrl()
+                this.thumbnailUrl = thumbnailUrlPath?.takeIf { it.isNotBlank() }?.toApiCoverUrl()
             }
         }
 

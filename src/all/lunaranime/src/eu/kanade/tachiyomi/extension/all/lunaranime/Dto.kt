@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.lunaranime
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
@@ -42,23 +42,23 @@ class LunarMangaDto(
 ) {
     fun toSManga(): SManga = SManga.create().apply {
         title = this@LunarMangaDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         url = "/manga/$slug"
         author = this@LunarMangaDto.author?.trim()
         artist = this@LunarMangaDto.artist?.trim()
 
         description = MarkdownDescription.Builder()
-            .info(rating, publicationYear?.toString(), publisher, serialization.takeIf { it != publisher })
+            .info(this@LunarMangaDto.rating, publicationYear?.toString(), publisher, serialization.takeIf { it != publisher })
             .description(this@LunarMangaDto.description)
             .altTitles(alternativeTitles?.parseAs<List<String>>().orEmpty())
             .build()
 
         status = when (publicationStatus?.lowercase(Locale.ROOT)) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
 
         genre = buildList {
@@ -66,7 +66,7 @@ class LunarMangaDto(
                 add(d.replaceFirstChar { it.titlecase(Locale.ROOT) })
             }
 
-            genres?.let { addAll(it.parseAs<List<String>>()) }
+            this@LunarMangaDto.genres?.let { addAll(it.parseAs<List<String>>()) }
             themes?.let { addAll(it.parseAs<List<String>>()) }
         }.filter { it.isNotBlank() }.distinct().joinToString().ifEmpty { null }
     }
@@ -87,7 +87,7 @@ class LunarChapterDto(
     @SerialName("uploader_profile") val uploaderProfile: LunarUploaderDto?,
 ) {
     fun toSChapter(mangaSlug: String, isLocked: Boolean, showLanguage: Boolean): SChapter = SChapter.create().apply {
-        url = "/manga/$mangaSlug/$chapter?lang=$language"
+        url = "/manga/$mangaSlug/$chapter?lang=${this@LunarChapterDto.language}"
         val prefix = if (isLocked) "🔒 " else ""
         val chapterName = chapter.removeSuffix(".00").removeSuffix(".0")
         val chapterNum = "Chapter $chapterName"
@@ -102,9 +102,9 @@ class LunarChapterDto(
         } else {
             "$chapterNum: $chapterTitle"
         }
-        (chapter.toFloatOrNull() ?: this@LunarChapterDto.chapterNumber)?.let { chapter_number = it }
-        date_upload = Instant.tryParse(uploadedAt)
-        val languageCode = language.uppercase(Locale.ROOT)
+        (chapter.toFloatOrNull() ?: this@LunarChapterDto.chapterNumber)?.let { chapterNumber = it }
+        dateUpload = Instant.tryParse(uploadedAt)
+        val languageCode = this@LunarChapterDto.language.uppercase(Locale.ROOT)
         val uploader = uploaderProfile?.username?.takeIf { it.isNotBlank() }
         scanlator = when {
             uploader == null -> languageCode
@@ -194,6 +194,6 @@ class LunarSimilarDto(
     fun toSManga(): SManga = SManga.create().apply {
         url = "/manga/$slug"
         title = this@LunarSimilarDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
     }
 }

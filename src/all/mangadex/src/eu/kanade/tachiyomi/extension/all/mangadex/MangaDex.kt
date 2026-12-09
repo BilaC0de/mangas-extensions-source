@@ -14,13 +14,8 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.AppInfo
 import eu.kanade.tachiyomi.extension.BuildConfig
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
 import keiyoushi.network.Fetch
@@ -28,7 +23,11 @@ import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.booleanOrNull
@@ -40,7 +39,6 @@ import keiyoushi.utils.tryParse
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -126,7 +124,7 @@ class MangaDex(
 
     // Popular
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = mangaListUrl(page)
             .addQueryParameter("order[followedCount]", "desc")
             .addQueryParameter("hasAvailableChapters", "true")
@@ -148,17 +146,7 @@ class MangaDex(
 
     // Latest
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(latestUpdatesUrl(page), Fetch.XHR, CacheControl.FORCE_NETWORK).toChapterMangasPage()
-
-    /**
-     * Used by Komikku
-     */
-    fun latestUpdatesRequest(page: Int): Request = GET(latestUpdatesUrl(page), headers, CacheControl.FORCE_NETWORK).newBuilder().fetch(Fetch.XHR).build()
-
-    /**
-     * Used by Komikku
-     */
-    fun latestUpdatesParse(response: Response): MangasPage = runBlocking { response.toChapterMangasPage() }
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(latestUpdatesUrl(page), Fetch.XHR, CacheControl.FORCE_NETWORK).toChapterMangasPage()
 
     private fun latestUpdatesUrl(page: Int, uploader: String? = null): HttpUrl = "$API_URL/chapter".toHttpUrl().newBuilder()
         .addQueryParameter("offset", (LATEST_CHAPTER_LIMIT * (page - 1)).toString())
@@ -338,12 +326,11 @@ class MangaDex(
         return map { it.toSManga(firstVolumeCovers[it.id]) }
     }
 
-    private fun MangaDto.toSManga(firstVolumeCover: String?): SManga = SManga.create().apply {
-        url = "/manga/$id"
-        title = resolveTitle(attributes).removeEntities()
-
-        thumbnail_url = (firstVolumeCover ?: coverFileName)?.let { "https://uploads.mangadex.org/covers/$id/$it${preferences.coverQuality}" }
-    }
+    private fun MangaDto.toSManga(firstVolumeCover: String?): SManga = SManga(
+        url = "/manga/$id",
+        title = resolveTitle(attributes).removeEntities(),
+        thumbnailUrl = (firstVolumeCover ?: coverFileName)?.let { "https://uploads.mangadex.org/covers/$id/$it${preferences.coverQuality}" },
+    )
 
     private fun resolveTitle(attr: MangaAttributesDto): String {
         val preferredTitle = preferences.preferredTitle
@@ -386,10 +373,13 @@ class MangaDex(
             .build()
 
         // optional, so the manga keep their main cover if this fails
-        val covers = runCatching { client.get(url, Fetch.XHR).parseAs<PagedDto<CoverDto>>().data }
-            .getOrElse { return emptyMap() }
+        val response = client.get(url, Fetch.XHR, ensureSuccess = false)
+        if (!response.isSuccessful) {
+            response.close()
+            return emptyMap()
+        }
 
-        return covers
+        return response.parseAs<PagedDto<CoverDto>>().data
             .filter { it.attributes.locale == originalLanguages[it.mangaId] }
             .distinctBy { it.mangaId }
             .associate { it.mangaId to it.attributes.fileName }
@@ -443,8 +433,8 @@ class MangaDex(
 
         val genreList = listOf("content", "format", "genre", "theme").flatMap { genresMap[it].orEmpty() } + nonGenres
 
-        val altTitles = attr.altTitles
-            .flatMap { it.values }
+        // Main titles aren't in altTitles, and the shown title follows the preferred-title setting
+        val altTitles = (attr.title.values + attr.altTitles.flatMap { it.values })
             .map { it.removeEntities() }
 
         return toSManga(firstVolumeCover).apply {
@@ -469,7 +459,7 @@ class MangaDex(
         .joinToString()
         .ifEmpty { null }
 
-    private fun getPublicationStatus(attr: MangaAttributesDto, volumes: Map<String, AggregateVolumeDto>): Int {
+    private fun getPublicationStatus(attr: MangaAttributesDto, volumes: Map<String, AggregateVolumeDto>): SManga.Status {
         val hasLastChapter = volumes.values.any { volume -> volume.chapters.values.any { it.chapter == attr.lastChapter } }
         val isEnded = attr.status == "completed" || attr.status == "cancelled"
 
@@ -478,13 +468,13 @@ class MangaDex(
         val isOneShot = "0234a31e-a729-4e28-9d6a-3f87c4966b9e" in tagIds && "51d83883-4103-437c-b4b1-731cb73d786c" !in tagIds
 
         return when {
-            hasLastChapter && isEnded -> SManga.COMPLETED
-            isOneShot && volumes["none"]?.chapters?.get("none") != null -> SManga.COMPLETED
-            attr.status == "ongoing" -> SManga.ONGOING
-            attr.status == "cancelled" -> SManga.CANCELLED
-            attr.status == "completed" -> SManga.PUBLISHING_FINISHED
-            attr.status == "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            hasLastChapter && isEnded -> SManga.Status.COMPLETED
+            isOneShot && volumes["none"]?.chapters?.get("none") != null -> SManga.Status.COMPLETED
+            attr.status == "ongoing" -> SManga.Status.ONGOING
+            attr.status == "cancelled" -> SManga.Status.CANCELLED
+            attr.status == "completed" -> SManga.Status.PUBLISHING_FINISHED
+            attr.status == "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -497,7 +487,7 @@ class MangaDex(
 
     override val supportsRelatedMangas = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val relatedIds = client.get("$API_URL/manga/${manga.url.uuid()}", Fetch.XHR)
             .parseAs<DataDto<MangaDto>>()
             .data.relationships
@@ -549,18 +539,17 @@ class MangaDex(
         val unavailablePrefix = if (attr.isUnavailable) "${intl["chapter_unavailable_prefix"]} - " else ""
         val languagePrefix = if (dexLang == ALL_LANGUAGES) "[${attr.translatedLanguage}] " else ""
 
-        return SChapter.create().apply {
-            url = "/chapter/$id"
+        return SChapter(
+            url = "/chapter/$id",
             name = listOf(formatNumber(attr.volume, attr.chapter), attr.title.orEmpty())
                 .filter { it.isNotEmpty() }
                 .joinToString(" - ")
                 .ifEmpty { "Oneshot" }
-                .removeEntities()
-            date_upload = Instant.tryParse(attr.publishAt)
-            scanlator = languagePrefix + unavailablePrefix + credits
-            if (attr.isUnavailable) {
-                memo = buildJsonObject { put(MEMO_UNAVAILABLE, true) }
-            }
+                .removeEntities(),
+            dateUpload = Instant.tryParse(attr.publishAt),
+            scanlator = languagePrefix + unavailablePrefix + credits,
+        ).apply {
+            if (attr.isUnavailable) memo = buildJsonObject { put(MEMO_UNAVAILABLE, true) }
         }
     }
 
@@ -579,7 +568,7 @@ class MangaDex(
         .addQueryParameter("includeUnavailable", if (preferences.includeUnavailable) "1" else "0")
         .build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -641,7 +630,14 @@ class MangaDex(
             ?.takeIf { now - it.fetchedAt < mdAtHomeTokenLifespan }
             ?.let { return it.url }
 
-        val host = client.newCall(GET(atHomeUrl, headers, CacheControl.FORCE_NETWORK).newBuilder().fetch(Fetch.XHR).build())
+        val host = client.newCall(
+            Request.Builder()
+                .url(atHomeUrl)
+                .headers(headers)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .fetch(Fetch.XHR)
+                .build(),
+        )
             .execute()
             .parseAs<AtHomeDto>().baseUrl
         atHomeHosts[atHomeUrl] = AtHomeHost(host, now)
@@ -926,7 +922,7 @@ private val romanizedLangCodes = mapOf(
 
 private val mangaDexHosts = setOf("mangadex.org", "www.mangadex.org", "canary.mangadex.dev")
 
-private val whitespaceRegex = Regex("\\s")
+private val whitespaceRegex = Regex("""\s""")
 
 private val htmlTagRegex = Regex("<(?!https?://)")
 

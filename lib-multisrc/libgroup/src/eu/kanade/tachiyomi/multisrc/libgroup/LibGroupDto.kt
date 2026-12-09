@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.multisrc.libgroup
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.ratingStars
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -109,7 +109,7 @@ class MangaShort(
 
     fun toSManga(isEng: String) = SManga.create().apply {
         title = getSelectedLanguage(isEng, rusName, engName, name)
-        thumbnail_url = cover.default.orEmpty()
+        thumbnailUrl = cover.default.orEmpty()
         url = "/$slugUrl"
     }
 }
@@ -151,38 +151,38 @@ class Manga(
 
     fun toSManga(isEng: String): SManga = SManga.create().apply {
         title = getSelectedLanguage(isEng, rusName, engName, name)
-        thumbnail_url = cover.default
+        thumbnailUrl = cover.default
         author = authors.joinToString { it.name }
         artist = artists.joinToString { it.name }
         status = parseStatus(isLicensed, scanlateStatus.label, this@Manga.status.label)
         genre = type.label.ifBlank { "Манга" } + ", " + ageRestriction.label + ", " +
-            genres.joinToString { it.name.trim() } + ", " + tags.joinToString { it.name.trim() }
-        description = getOppositeLanguage(isEng, rusName, engName) + ratingStars(rating.average.toDouble()) + " " + rating.average +
-            " (голосов: " + rating.votes + ")\n" + otherNames.joinAltNames() + summary.parseSummary()
+            this@Manga.genres.joinToString { it.name.trim() } + ", " + tags.joinToString { it.name.trim() }
+        description = getOppositeLanguage(isEng, rusName, engName) + ratingStars(this@Manga.rating.average.toDouble()) + " " + this@Manga.rating.average +
+            " (голосов: " + this@Manga.rating.votes + ")\n" + otherNames.joinAltNames() + summary.parseSummary()
     }
 
-    private fun parseStatus(isLicensed: Boolean, statusTranslate: String, statusTitle: String): Int = when {
-        isLicensed -> SManga.LICENSED
+    private fun parseStatus(isLicensed: Boolean, statusTranslate: String, statusTitle: String): SManga.Status = when {
+        isLicensed -> SManga.Status.LICENSED
 
-        ((statusTranslate == "Завершён") && (statusTitle == "Приостановлен")) || (statusTranslate == "Заморожен") || (statusTranslate == "Заброшен") -> SManga.ON_HIATUS
+        ((statusTranslate == "Завершён") && (statusTitle == "Приостановлен")) || (statusTranslate == "Заморожен") || (statusTranslate == "Заброшен") -> SManga.Status.ON_HIATUS
 
-        (statusTranslate == "Завершён") && (statusTitle == "Выпуск прекращён") -> SManga.CANCELLED
+        (statusTranslate == "Завершён") && (statusTitle == "Выпуск прекращён") -> SManga.Status.CANCELLED
 
-        (statusTranslate == "Продолжается") -> SManga.ONGOING
+        (statusTranslate == "Продолжается") -> SManga.Status.ONGOING
 
-        (statusTranslate == "Выходит") -> SManga.ONGOING
+        (statusTranslate == "Выходит") -> SManga.Status.ONGOING
 
-        (statusTranslate == "Завершён") -> SManga.COMPLETED
+        (statusTranslate == "Завершён") -> SManga.Status.COMPLETED
 
-        (statusTranslate == "Вышло") -> SManga.PUBLISHING_FINISHED
+        (statusTranslate == "Вышло") -> SManga.Status.PUBLISHING_FINISHED
 
         else -> when (statusTitle) {
-            "Онгоинг" -> SManga.ONGOING
-            "Анонс" -> SManga.ONGOING
-            "Завершён" -> SManga.COMPLETED
-            "Приостановлен" -> SManga.ON_HIATUS
-            "Выпуск прекращён" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Онгоинг" -> SManga.Status.ONGOING
+            "Анонс" -> SManga.Status.ONGOING
+            "Завершён" -> SManga.Status.COMPLETED
+            "Приостановлен" -> SManga.Status.ON_HIATUS
+            "Выпуск прекращён" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -290,13 +290,13 @@ class Chapter(
 
         return SChapter.create().apply {
             val paidChapterTitle = if (!getIsMangaOpen(branchId)) "$$ " else ""
-            val chapterName = paidChapterTitle + "Том $volume. Глава $number"
+            val chapterName = paidChapterTitle + "Том ${this@Chapter.volume}. Глава ${this@Chapter.number}"
             name = if (this@Chapter.name.isNullOrBlank()) chapterName else "$chapterName - ${this@Chapter.name}"
             val branchStr = if (branchId != null) "&branch_id=$branchId" else ""
-            url = "/$slugUrl/chapter?$branchStr&volume=$volume&number=$number"
+            url = "/$slugUrl/chapter?$branchStr&volume=${this@Chapter.volume}&number=${this@Chapter.number}"
             scanlator = getTeamName(branchId) ?: if (isScanUser) getUserName(branchId) else null
-            date_upload = Instant.tryParse(first(branchId)?.createdAt)
-            chapter_number = number.toFloat()
+            dateUpload = Instant.tryParse(first(branchId)?.createdAt)
+            chapterNumber = this@Chapter.number.toFloat()
         }
     }
 }

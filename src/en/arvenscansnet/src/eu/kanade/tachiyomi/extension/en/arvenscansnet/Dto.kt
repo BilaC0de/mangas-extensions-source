@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.en.arvenscansnet
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -44,19 +44,19 @@ class WorkDto(
     fun toSManga(apiUrl: String, detailsGenres: List<GenreDto>? = null) = SManga.create().apply {
         url = id
         title = this@WorkDto.title
-        thumbnail_url = coverUrl?.let { apiUrl + it }
+        thumbnailUrl = coverUrl?.let { apiUrl + it }
         author = this@WorkDto.author?.takeIf { it.isNotBlank() }
         status = when (this@WorkDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
             .description(this@WorkDto.description)
-            .altTitles(altTitles, "Also known as")
+            .altTitles(this@WorkDto.altTitles, "Also known as")
             .build()
-        genre = ((detailsGenres ?: genres).orEmpty().map { it.name } + tags)
+        genre = ((detailsGenres ?: this@WorkDto.genres).orEmpty().map { it.name } + tags)
             .distinctBy { it.lowercase() }
             .joinToString()
             .ifEmpty { null }
@@ -83,12 +83,12 @@ class ChapterDto(
         url = id
         name = buildString {
             if (coins > 0) append("🔒 ")
-            append("Chapter ", number.toString().removeSuffix(".0"))
+            append("Chapter ", this@ChapterDto.number.toString().removeSuffix(".0"))
             val chapterTitle = title.replace(WHITESPACE, " ").trim()
             if (chapterTitle.isNotEmpty()) append(" — ", chapterTitle)
         }
-        chapter_number = number.toFloat()
-        date_upload = Instant.tryParse(createdAt)
+        chapterNumber = this@ChapterDto.number.toFloat()
+        dateUpload = Instant.tryParse(createdAt)
     }
 }
 

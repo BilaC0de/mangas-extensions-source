@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.multisrc.mangak
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -30,7 +30,7 @@ class MangaItemDto(
 ) {
     fun toSManga() = SManga.create().apply {
         title = name
-        thumbnail_url = cover
+        thumbnailUrl = cover
         url = this@MangaItemDto.url
         memo = buildJsonObject {
             put("id", id)
@@ -57,7 +57,7 @@ class ChapterItemDto(
     fun toSChapter() = SChapter.create().apply {
         url = this@ChapterItemDto.url
         name = this@ChapterItemDto.name
-        date_upload = Instant.tryParse(updatedAt)
+        dateUpload = Instant.tryParse(updatedAt)
     }
 }
 
@@ -106,29 +106,29 @@ class InitialMangaDto(
     fun toSManga(mangaUrl: String = url, includeTags: Boolean = true) = SManga.create().apply {
         url = mangaUrl
         title = name
-        thumbnail_url = cover
+        thumbnailUrl = cover
         author = authors.orEmpty().joinToString { it.name }.ifEmpty { null }
         artist = artists.orEmpty().joinToString { it.name }.ifEmpty { null }
         genre = buildList {
             type?.name?.takeIf { it != "other" }?.let { add(it.replaceFirstChar(Char::uppercase)) }
-            addAll((demographics.orEmpty() + formats.orEmpty() + genres.orEmpty()).map { it.name })
+            addAll((demographics.orEmpty() + formats.orEmpty() + this@InitialMangaDto.genres.orEmpty()).map { it.name })
             if (includeTags) {
                 addAll(tags.orEmpty().map { it.name })
             }
         }.distinctBy { it.lowercase() }.joinToString().ifEmpty { null }
         status = when (this@InitialMangaDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(rating.takeIf { (ratingsCount ?: 0) > 0 }, max = 5, votes = ratingsCount)
-            .info(releaseDate, contentRating?.replaceFirstChar(Char::uppercase))
+            .rating(this@InitialMangaDto.rating.takeIf { (ratingsCount ?: 0) > 0 }, max = 5, votes = ratingsCount)
+            .info(releaseDate, this@InitialMangaDto.contentRating?.replaceFirstChar(Char::uppercase))
             .markdown(summary)
             .altTitles(altNames.orEmpty().map { it.name }.filter { it != name })
-            .links(trackers.orEmpty().map { (TRACKER_NAMES[it.slug] ?: it.slug) to it.url })
+            .links(this@InitialMangaDto.trackers.orEmpty().map { (TRACKER_NAMES[it.slug] ?: it.slug) to it.url })
             .build()
         memo = buildJsonObject {
             put("id", id)

@@ -8,17 +8,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
@@ -33,12 +33,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
-import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -65,7 +65,6 @@ abstract class ScanManga :
     private val baseSearchUrl get() = "https://bqj.$domain/search/quick.json"
     private val lazyPlaceholder get() = "https://static.$domain/img/lazy_130x45.jpg"
 
-    // The "lel" API must be called without the shared cookie jar
     private val noCookieClient: OkHttpClient by lazy { client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build() }
 
     private val stripEmptyXRequestedWith = Interceptor { chain ->
@@ -96,7 +95,7 @@ abstract class ScanManga :
         .add("X-Requested-With", "")
 
     // Popular
-    override suspend fun getPopularManga(page: Int): MangasPage = if (popularDesktop) getTopPage(TOP_ALL_PATH, page) else getPopularMobile()
+    override suspend fun getPopularMangaList(page: Int): MangasPage = if (popularDesktop) getTopPage(TOP_ALL_PATH, page) else getPopularMobile()
 
     private val topConfigs = ConcurrentHashMap<String, TopSeriesConfig>()
 
@@ -156,7 +155,7 @@ abstract class ScanManga :
             SManga.create().apply {
                 title = mangaTitle
                 setUrlWithoutDomain(link.absUrl("href"))
-                thumbnail_url = element.extractThumbnail()
+                thumbnailUrl = element.extractThumbnail()
             }
         }.distinctBy { it.url }
 
@@ -177,7 +176,7 @@ abstract class ScanManga :
             SManga.create().apply {
                 title = titleElement.text()
                 setUrlWithoutDomain(titleElement.attr("href"))
-                thumbnail_url = element.extractThumbnail()
+                thumbnailUrl = element.extractThumbnail()
             }
         }
 
@@ -185,14 +184,14 @@ abstract class ScanManga :
     }
 
     // Latest
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val mangas = client.get(baseUrl, Fetch.DOCUMENT).asJsoup().select("#content_news .publi").mapNotNull { element ->
             val mangaElement = element.selectFirst("a.l_manga") ?: return@mapNotNull null
 
             SManga.create().apply {
                 title = mangaElement.text()
                 setUrlWithoutDomain(mangaElement.attr("href"))
-                thumbnail_url = element.extractThumbnail()
+                thumbnailUrl = element.extractThumbnail()
             }
         }
 
@@ -237,7 +236,7 @@ abstract class ScanManga :
                 SManga.create().apply {
                     title = it.nomMatch
                     setUrlWithoutDomain(it.url)
-                    thumbnail_url = "$baseImageUrl/${it.image}"
+                    thumbnailUrl = "$baseImageUrl/${it.image}"
                 }
             }.orEmpty()
 
@@ -245,7 +244,7 @@ abstract class ScanManga :
     }
 
     // Details + chapters (same page)
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -272,12 +271,12 @@ abstract class ScanManga :
 
         val statutText = document.selectFirst("div.titres_souspart:has(div:containsOwn(Statut))")?.ownText()?.lowercase().orEmpty()
         status = when {
-            "en cours" in statutText -> SManga.ONGOING
-            "terminé" in statutText -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "en cours" in statutText -> SManga.Status.ONGOING
+            "terminé" in statutText -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
 
-        thumbnail_url = document.selectFirst("meta[itemprop=image]")?.absUrl("content")
+        thumbnailUrl = document.selectFirst("meta[itemprop=image]")?.absUrl("content")
     }
 
     private fun chapterListParse(document: Document): List<SChapter> {
@@ -358,8 +357,7 @@ abstract class ScanManga :
     }
 
     /**
-     * The page's own request is blocked by CORS in a WebView, so the captured call is sent from the app instead. The API
-     * answers HTTP 200 with an error object unless the call looks like a browser's: its origin, Sec-Fetch headers, no cookies.
+     * The API expects a browser-like request from the app, including its fetch headers and no cookies.
      */
     private suspend fun sendLelCall(lelCall: LelCall): String = withContext(Dispatchers.IO) {
         val origin = lelCall.headers["source"]?.toHttpUrlOrNull()?.run { "$scheme://$host" } ?: baseUrl

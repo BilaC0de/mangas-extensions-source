@@ -8,21 +8,21 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.multisrc.mangabox.imagesize.ImageSize
 import eu.kanade.tachiyomi.multisrc.mangabox.imagesize.WebpSizeGetter
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.call
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
@@ -241,7 +241,7 @@ abstract class MangaBox :
         return MangasPage(mangas, hasNextPage)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parsePopularManga(client.get("$baseUrl/$popularUrlPath$page", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parsePopularManga(client.get("$baseUrl/$popularUrlPath$page", Fetch.DOCUMENT))
 
     open fun popularMangaFromElement(element: Element): SManga = mangaFromElement(element)
 
@@ -262,7 +262,7 @@ abstract class MangaBox :
         return MangasPage(mangas, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseLatestUpdates(client.get("$baseUrl/$latestUrlPath$page", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseLatestUpdates(client.get("$baseUrl/$latestUrlPath$page", Fetch.DOCUMENT))
 
     open fun latestUpdatesFromElement(element: Element): SManga = mangaFromElement(element)
 
@@ -331,7 +331,7 @@ abstract class MangaBox :
                 }
 
                 if (!hasFilter && (sort == null || sort == "latest")) {
-                    return getLatestUpdates(page)
+                    return getLatestMangaList(page)
                 }
                 if (sort != null) {
                     url.addQueryParameter("sort", sort)
@@ -369,7 +369,7 @@ abstract class MangaBox :
         title = urlElement.text()
         setUrlWithoutDomain(urlElement.absUrl("href"))
         getMangaSlug(this)
-        thumbnail_url = element.selectFirst("img")?.attr("abs:src")
+        thumbnailUrl = element.selectFirst("img")?.attr("abs:src")
     }
 
     open val mangaDetailsMainSelector: String
@@ -433,17 +433,17 @@ abstract class MangaBox :
             .description(descElement, keepNewlines = true)
             .altTitles(listOfNotNull(altNames))
             .build()
-        thumbnail_url = document.selectFirst(thumbnailSelector)?.attr("abs:src")
+        thumbnailUrl = document.selectFirst(thumbnailSelector)?.attr("abs:src")
     }
 
     private fun parseStatus(status: String?) = when {
-        status == null -> SManga.UNKNOWN
-        status.contains("Ongoing") -> SManga.ONGOING
-        status.contains("Completed") -> SManga.COMPLETED
-        else -> SManga.UNKNOWN
+        status == null -> SManga.Status.UNKNOWN
+        status.contains("Ongoing") -> SManga.Status.ONGOING
+        status.contains("Completed") -> SManga.Status.COMPLETED
+        else -> SManga.Status.UNKNOWN
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -468,9 +468,9 @@ abstract class MangaBox :
                 url = apiChapterPageUrl
                     .replace("__MANGA__", slug)
                     .replace("__CHAPTER__", chapterSlug)
-                apiChapter.chapterNum?.let { chapter_number = it }
+                apiChapter.chapterNum?.let { chapterNumber = it }
                 scanlator = baseUrl.replace("https://", "")
-                date_upload = dateFormat.tryParseDateTime(apiChapter.updatedAt, ZoneOffset.UTC)
+                dateUpload = dateFormat.tryParseDateTime(apiChapter.updatedAt, ZoneOffset.UTC)
                     .takeIf { it > 0L }
                     ?: Instant.tryParse(apiChapter.updatedAt)
             }
@@ -533,8 +533,10 @@ abstract class MangaBox :
                             }
                             try {
                                 val response = client.call(
-                                    GET(url, headers)
-                                        .newBuilder()
+                                    Request.Builder()
+                                        .url(url)
+                                        .headers(headers)
+                                        .cacheControl(DEFAULT_CACHE_CONTROL)
                                         .tag(MangaBoxFallBackTag::class.java, MangaBoxFallBackTag())
                                         .fetch(Fetch.IMAGE)
                                         .build(),

@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.multisrc.rawspa
 
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -28,7 +28,7 @@ class MangaDto(
     fun toSManga() = SManga.create().apply {
         url = mangaId.toString()
         title = mangaName
-        thumbnail_url = mangaCoverImg
+        thumbnailUrl = mangaCoverImg
     }
 }
 
@@ -50,10 +50,10 @@ class MangaDetailResponseDto(
     fun toSManga() = SManga.create().apply {
         url = detail.mangaId.toString()
         title = detail.mangaName
-        thumbnail_url = detail.mangaCoverImgFull ?: detail.mangaCoverImg
+        thumbnailUrl = detail.mangaCoverImgFull ?: detail.mangaCoverImg
         author = authors.joinToString { it.authorName }.ifEmpty { null }
         genre = tags.joinToString { it.tagName.toTitleCase() }.ifEmpty { null }
-        status = if (detail.mangaStatus) SManga.COMPLETED else SManga.ONGOING
+        status = if (detail.mangaStatus) SManga.Status.COMPLETED else SManga.Status.ONGOING
         description = MarkdownDescription.Builder()
             .description(detail.mangaDescription)
             .altTitles(detail.mangaOthersName.orEmpty().split(',', ';'))
@@ -89,10 +89,10 @@ class ChapterDto(
     fun toSChapter(chapterUrl: String) = SChapter.create().apply {
         url = chapterUrl
         name = chapterTitle?.takeIf(String::isNotBlank)
-            ?.let { "Ch. $number - $it" }
-            ?: "Chapter $number"
-        chapter_number = chapterNumber
-        date_upload = Instant.tryParse(chapterDatePublished)
+            ?.let { "Ch. ${this@ChapterDto.number} - $it" }
+            ?: "Chapter ${this@ChapterDto.number}"
+        chapterNumber = this@ChapterDto.chapterNumber
+        dateUpload = Instant.tryParse(chapterDatePublished)
     }
 }
 

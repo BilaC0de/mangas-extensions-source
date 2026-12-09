@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.multisrc.inkstory
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
@@ -77,7 +77,7 @@ class BookDto(
     fun toSManga(titleLanguage: String) = SManga.create().apply {
         url = slug
         title = name.title(titleLanguage)
-        thumbnail_url = poster
+        thumbnailUrl = poster
         memo = buildJsonObject { put("id", id) }
     }
 
@@ -85,10 +85,10 @@ class BookDto(
         author = relations.publishers("AUTHOR")
         artist = relations.publishers("ARTIST")
         status = when (this@BookDto.status) {
-            "ONGOING" -> SManga.ONGOING
-            "DONE" -> SManga.COMPLETED
-            "FROZEN" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "ONGOING" -> SManga.Status.ONGOING
+            "DONE" -> SManga.Status.COMPLETED
+            "FROZEN" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
         genre = buildList {
             formats.mapNotNullTo(this) { FORMATS[it] }
@@ -102,7 +102,7 @@ class BookDto(
             .field("Журнал", relations.publishers("MAGAZINE"))
             .field("Издатель", relations.publishers("PUBLISHER"))
             .altTitles((name.all + altNames.map { it.name }).filterNot { it == title }, "Другие названия")
-            .links(externalLinks.mapNotNull { link -> link.toHttpUrlOrNull()?.let { it.trackerName() to link } }, "Внешние трекеры")
+            .links(this@BookDto.externalLinks.mapNotNull { link -> link.toHttpUrlOrNull()?.let { it.trackerName() to link } }, "Внешние трекеры")
             .build()
     }
 }
@@ -193,9 +193,9 @@ class ChapterDto(
 
     fun toSChapter(slug: String) = SChapter.create().apply {
         url = id
-        name = listOfNotNull(volume?.let { "Том ${it.toString().removeSuffix(".0")}" }, title).joinToString(" ")
-        chapter_number = number.toFloat()
-        date_upload = Instant.tryParse(createdAt)
+        name = listOfNotNull(this@ChapterDto.volume?.let { "Том ${it.toString().removeSuffix(".0")}" }, title).joinToString(" ")
+        chapterNumber = this@ChapterDto.number.toFloat()
+        dateUpload = Instant.tryParse(createdAt)
         scanlator = publisherNames
         memo = buildJsonObject { put("slug", slug) }
     }

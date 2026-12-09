@@ -1,17 +1,16 @@
 package eu.kanade.tachiyomi.extension.ar.mangatime
 
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
 import keiyoushi.utils.toJsonString
@@ -20,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
 import java.io.IOException
@@ -58,11 +58,11 @@ abstract class MangaTime : KeiSource() {
 
     // Popular
 
-    override suspend fun getPopularManga(page: Int): MangasPage = searchSeries(page, "popularity")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = searchSeries(page, "popularity")
 
     // Latest
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = searchSeries(page, "recent")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = searchSeries(page, "recent")
 
     // Search
 
@@ -70,7 +70,7 @@ abstract class MangaTime : KeiSource() {
 
     // Details & Chapters
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -121,11 +121,12 @@ abstract class MangaTime : KeiSource() {
 
     private fun trackView(seriesId: String, chapterId: String) {
         client.newCall(
-            POST(
-                endpointUrl("content.trackView"),
-                headers,
-                TrpcEnvelope(ViewQuery(seriesId, chapterId)).toJsonString().toJsonRequestBody(),
-            ).newBuilder().fetch(Fetch.XHR).build(),
+            Request.Builder()
+                .url(endpointUrl("content.trackView"))
+                .headers(headers)
+                .post(TrpcEnvelope(ViewQuery(seriesId, chapterId)).toJsonString().toJsonRequestBody())
+                .fetch(Fetch.XHR)
+                .build(),
         ).enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) = response.closeQuietly()
             override fun onFailure(call: Call, e: IOException) {}

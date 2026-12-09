@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.id.mikoroku
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.get
 import keiyoushi.utils.stringOrNull
@@ -57,22 +57,22 @@ class MangaDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@MangaDto.title!!
-        thumbnail_url = cover?.takeIf { it.isNotEmpty() } ?: img?.takeIf { it.isNotEmpty() }
+        thumbnailUrl = cover?.takeIf { it.isNotEmpty() } ?: img?.takeIf { it.isNotEmpty() }
         author = this@MangaDto.author?.takeIf { it.isNotEmpty() }
         artist = this@MangaDto.artist?.takeIf { it.isNotEmpty() }
-        genre = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
+        genre = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + this@MangaDto.genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
             .distinctBy { it.lowercase() }
             .joinToString()
             .takeIf { it.isNotEmpty() }
         status = when (this@MangaDto.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "dropped" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "dropped" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(rating?.takeIf { it > 0 })
+            .rating(this@MangaDto.rating?.takeIf { it > 0 })
             .info(type?.toTypeName(), publication)
             .description(desc?.let { Jsoup.parseBodyFragment(it).body() })
             .field("Serialization", serialization)

@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.ko.marumaru
 
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -35,7 +35,7 @@ class WorkDto(
     fun toSManga() = SManga.create().apply {
         url = "/${mediaType.lowercase()}/$id"
         title = this@WorkDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
     }
 
     fun toSManga(synopsis: String?, illustrator: String?) = toSManga().apply {
@@ -46,12 +46,12 @@ class WorkDto(
             .info(platform)
             .description(synopsis)
             .build()
-        genre = genres?.joinItems(GENRE_SEPARATOR)
+        genre = this@WorkDto.genres?.joinItems(GENRE_SEPARATOR)
         status = when (this@WorkDto.status) {
-            "SERIALIZING" -> SManga.ONGOING
-            "COMPLETED" -> SManga.COMPLETED
-            "HIATUS" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            "SERIALIZING" -> SManga.Status.ONGOING
+            "COMPLETED" -> SManga.Status.COMPLETED
+            "HIATUS" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -98,9 +98,9 @@ class EpisodeDto(
     fun toSChapter(mangaUrl: String) = SChapter.create().apply {
         url = "$mangaUrl/$id"
         // The site names an untitled episode after its number
-        name = title?.replace(SPACES, " ")?.trim()?.ifEmpty { null } ?: "${number.toString().removeSuffix(".0")}화"
-        chapter_number = number
-        date_upload = Instant.tryParse(publishedAt)
+        name = title?.replace(SPACES, " ")?.trim()?.ifEmpty { null } ?: "${this@EpisodeDto.number.toString().removeSuffix(".0")}화"
+        chapterNumber = this@EpisodeDto.number
+        dateUpload = Instant.tryParse(publishedAt)
     }
 
     companion object {

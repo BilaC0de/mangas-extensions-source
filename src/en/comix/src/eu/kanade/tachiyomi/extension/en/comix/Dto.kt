@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.en.comix
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -74,11 +74,11 @@ class Manga(
         description = MarkdownDescription.Builder().apply {
             rating(ratedAvg.takeIf { it > 0 })
             markdown(synopsis)
-            altTitles(altTitles)
+            altTitles(this@Manga.altTitles)
             field("Year", year?.takeIf { it > 0 }?.toString())
-            field("Language", originalLanguage?.uppercase())
+            field("Language", this@Manga.originalLanguage?.uppercase())
             field("Publisher", publishers?.joinToString { it.title }?.ifEmpty { null })
-            field("Content rating", contentRating.replaceFirstChar(Char::uppercase))
+            field("Content rating", this@Manga.contentRating.replaceFirstChar(Char::uppercase))
             field("Rank", rank.takeIf { it > 0 }?.let { "#$it" })
             field("Rated by", ratedCount.takeIf { it > 0 }?.toString())
             field("Followed by", followsTotal.takeIf { it > 0 }?.toString())
@@ -86,7 +86,7 @@ class Manga(
         }.build()
         initialized = true
         status = parseStatus()
-        thumbnail_url = this@Manga.poster?.from(baseUrl)
+        thumbnailUrl = this@Manga.poster?.from(baseUrl)
         genre = getGenres()
     }
 
@@ -94,15 +94,15 @@ class Manga(
         url = this@Manga.url.substringAfter("/title")
         title = this@Manga.title
         status = parseStatus()
-        thumbnail_url = this@Manga.poster?.from(baseUrl)
+        thumbnailUrl = this@Manga.poster?.from(baseUrl)
     }
 
     private fun parseStatus() = when (status) {
-        "releasing" -> SManga.ONGOING
-        "on_hiatus" -> SManga.ON_HIATUS
-        "finished" -> SManga.COMPLETED
-        "discontinued" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+        "releasing" -> SManga.Status.ONGOING
+        "on_hiatus" -> SManga.Status.ON_HIATUS
+        "finished" -> SManga.Status.COMPLETED
+        "discontinued" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun getTrackerLinks(): List<Pair<String, String?>> {
@@ -163,9 +163,6 @@ class ApiRefusal(
 )
 
 @Serializable
-class EncryptedBody(val e: String)
-
-@Serializable
 class Chapter(
     val id: Int,
     private val url: String,
@@ -193,13 +190,13 @@ class Chapter(
             group?.id?.let { put(CHAPTER_GROUP_ID_MEMO, it) }
         }
         name = buildString {
-            if (volume > 0) append("Vol. $volume ")
+            if (this@Chapter.volume > 0) append("Vol. ${this@Chapter.volume} ")
             append("Chapter ")
             append(this@Chapter.number.toString().removeSuffix(".0"))
             this@Chapter.name?.takeUnless { it.isEmpty() }?.let { append(": $it") }
         }
-        date_upload = parseRelativeDate(this@Chapter.createdAtFormatted)
-        chapter_number = this@Chapter.number.toFloat()
+        dateUpload = parseRelativeDate(this@Chapter.createdAtFormatted)
+        chapterNumber = this@Chapter.number.toFloat()
         scanlator = group?.name ?: creator?.name ?: if (isOfficial) "Official" else "Unknown"
     }
 }

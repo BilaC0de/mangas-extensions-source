@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.en.hentara
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -21,8 +21,8 @@ class HentaraComicDto(
     fun toSManga() = SManga.create().apply {
         url = "/manhwa/$slug"
         title = this@HentaraComicDto.title
-        thumbnail_url = thumbnailUrl
-        genre = genres.joinToString { it.name }
+        thumbnailUrl = this@HentaraComicDto.thumbnailUrl
+        genre = this@HentaraComicDto.genres.joinToString { it.name }
     }
 }
 
@@ -48,9 +48,9 @@ class HentaraComicFullDto(
     fun toSManga() = SManga.create().apply {
         url = "/manhwa/$slug"
         title = this@HentaraComicFullDto.title
-        thumbnail_url = thumbnailUrl
+        thumbnailUrl = this@HentaraComicFullDto.thumbnailUrl
         description = this@HentaraComicFullDto.description
-        genre = genres.joinToString { it.name }
+        genre = this@HentaraComicFullDto.genres.joinToString { it.name }
     }
 }
 

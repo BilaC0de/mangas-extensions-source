@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.extension.vi.dualeotruyen
 
 import android.webkit.WebResourceResponse
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
@@ -20,9 +20,8 @@ import keiyoushi.utils.runWebView
 import keiyoushi.utils.textOrNull
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.tryParseDate
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -33,15 +32,16 @@ import org.jsoup.nodes.Element
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class DuaLeoTruyen : KeiSource() {
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(5)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = mangaListParse(client.get("$baseUrl/truyen-tranh-hot?page=$page", Fetch.DOCUMENT).asJsoup())
+    override suspend fun getPopularMangaList(page: Int): MangasPage = mangaListParse(client.get("$baseUrl/truyen-tranh-hot?page=$page", Fetch.DOCUMENT).asJsoup())
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = mangaListParse(client.get("$baseUrl/truyen-moi-cap-nhat?page=$page", Fetch.DOCUMENT).asJsoup())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = mangaListParse(client.get("$baseUrl/truyen-moi-cap-nhat?page=$page", Fetch.DOCUMENT).asJsoup())
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -55,7 +55,7 @@ abstract class DuaLeoTruyen : KeiSource() {
         return if (genrePath != null) {
             mangaListParse(client.get("$baseUrl$genrePath?page=$page", Fetch.DOCUMENT).asJsoup())
         } else {
-            getPopularManga(page)
+            getPopularMangaList(page)
         }
     }
 
@@ -66,24 +66,26 @@ abstract class DuaLeoTruyen : KeiSource() {
         return MangasPage(mangas, hasNextPage)
     }
 
-    private fun mangaFromElement(element: Element): SManga = SManga.create().apply {
+    private fun mangaFromElement(element: Element): SManga {
         val linkElement = element.selectFirst("a[href*=/truyen-tranh/]")!!
-        setUrlWithoutDomain(linkElement.absUrl("href"))
-        title = linkElement.selectFirst(".name")!!.text()
-        thumbnail_url = linkElement.selectFirst(".img img")?.absUrl("data-src")
+        return SManga(
+            url = "",
+            title = linkElement.selectFirst(".name")!!.text(),
+        ).apply {
+            setUrlWithoutDomain(linkElement.absUrl("href"))
+            thumbnailUrl = linkElement.selectFirst(".img img")?.absUrl("data-src")
+        }
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "truyen-tranh") return null
 
         val slug = url.pathSegments.getOrNull(1) ?: return null
-        val manga = SManga.create().apply {
-            setUrlWithoutDomain("/truyen-tranh/$slug")
-        }
-        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+        val manga = SManga(url = "/truyen-tranh/$slug", title = "")
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -96,9 +98,10 @@ abstract class DuaLeoTruyen : KeiSource() {
         )
     }
 
-    private fun mangaDetailsParse(document: Document, manga: SManga): SManga = SManga.create().apply {
-        url = manga.url
-        title = document.selectFirst(".box_info_right h1")!!.text()
+    private fun mangaDetailsParse(document: Document, manga: SManga): SManga = SManga(
+        url = manga.url,
+        title = document.selectFirst(".box_info_right h1")!!.text(),
+    ).apply {
         genre = document.select(".list-tag-story a")
             .joinToString { it.text() }
             .ifEmpty { null }
@@ -108,66 +111,46 @@ abstract class DuaLeoTruyen : KeiSource() {
             .altTitles(document.infoItem("Tên Khác")?.split(",").orEmpty(), "Tên khác")
             .build()
         status = parseStatus(document.infoItem("Tình trang"))
-        thumbnail_url = document.selectFirst(".box_info_left .img img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".box_info_left .img img")?.absUrl("src")
     }
 
     private fun Document.infoItem(label: String): String? = selectFirst(".info-item:containsOwn($label:)")
         ?.text()
         ?.substringAfter(':')
 
-    private fun parseStatus(statusText: String?): Int {
+    private fun parseStatus(statusText: String?): SManga.Status {
         val normalized = statusText?.lowercase(Locale.ROOT)
 
         return when {
-            normalized == null -> SManga.UNKNOWN
-            "hoàn thành" in normalized || "full" in normalized -> SManga.COMPLETED
-            "đang cập nhật" in normalized -> SManga.ONGOING
-            else -> SManga.UNKNOWN
+            normalized == null -> SManga.Status.UNKNOWN
+            "hoàn thành" in normalized || "full" in normalized -> SManga.Status.COMPLETED
+            "đang cập nhật" in normalized -> SManga.Status.ONGOING
+            else -> SManga.Status.UNKNOWN
         }
     }
 
     private fun chapterListParse(document: Document): List<SChapter> = document
         .select(".chapter-item")
         .map { element ->
-            SChapter.create().apply {
-                val linkElement = element.selectFirst(".chap_name a")!!
+            val linkElement = element.selectFirst(".chap_name a")!!
+            SChapter(
+                url = "",
+                name = linkElement.text(),
+                dateUpload = parseDate(element.selectFirst(".chap_update")?.text()),
+            ).apply {
                 setUrlWithoutDomain(linkElement.absUrl("href"))
-                name = linkElement.text()
-                date_upload = parseDate(element.selectFirst(".chap_update")?.text())
             }
         }
 
     private fun parseDate(dateStr: String?): Long = dateFormat.tryParseDate(dateStr, dateZone)
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val url = getChapterUrl(chapter)
-        val capture = synchronized(pageCaptures) {
-            pageCaptures[url]
-        }
-        if (capture != null) {
-            return capture.mapIndexed { index, imageUrl -> Page(index, imageUrl = imageUrl) }
-        }
-
-        val pages = captureMutex.withLock {
-            synchronized(pageCaptures) {
-                pageCaptures[url]
-            } ?: capturePages(url).also { captured ->
-                synchronized(pageCaptures) {
-                    if (pageCaptures.size >= 10) {
-                        pageCaptures.remove(pageCaptures.entries.first().key)
-                    }
-                    pageCaptures[url] = captured
-                }
-            }
-        }
+        val pages = capturePages(getChapterUrl(chapter))
         return pages.mapIndexed { index, imageUrl -> Page(index, imageUrl = imageUrl) }
     }
 
     private suspend fun capturePages(chapterUrl: String): List<String> {
-        val bridgeName = randomName()
-        val errorBridgeName = randomName()
-        val passName = randomName()
-        val rejectName = randomName()
+        val resultName = randomName()
         val siteHost = baseUrl.toHttpUrl().host
         val siteOrigin = chapterUrl.toHttpUrl().run { "$scheme://$host" }
         return runWebView<String>(timeout = 60.seconds) {
@@ -176,7 +159,8 @@ abstract class DuaLeoTruyen : KeiSource() {
                 val requestUrl = request.url?.toString()?.toHttpUrlOrNull()
                     ?: return@interceptRequest emptyResponse
                 val host = requestUrl.host
-                val isImage = request.requestHeaders["Accept"]?.startsWith("image/") == true
+                val isImage = request.requestHeaders["Accept"]?.startsWith("image/") == true ||
+                    IMAGE_EXTENSIONS.any { requestUrl.encodedPath.endsWith(it, ignoreCase = true) }
                 val allowed = host == siteHost ||
                     host.endsWith(".$siteHost") ||
                     host.endsWith(".challenges.cloudflare.com") ||
@@ -184,27 +168,73 @@ abstract class DuaLeoTruyen : KeiSource() {
                 if (allowed) null else emptyResponse
             }
 
-            webMessageBridge(bridgeName, setOf(siteOrigin)) { payload ->
-                resolve(payload)
-            }
-            webMessageBridge(errorBridgeName, setOf(siteOrigin)) { message ->
-                reject(Exception(message))
-            }
+            injectAtDocumentStart(asset("dualeo_hook.js"), setOf(siteOrigin))
 
-            val hookScript = asset("dualeo_hook.js")
-                .replace("__DUET_PASS__", passName)
-                .replace("__DUET_REJECT__", rejectName)
-                .replace("__DUET_BRIDGE__", bridgeName)
-                .replace("__DUET_ERROR_BRIDGE__", errorBridgeName)
-            injectAtDocumentStart(hookScript, setOf(siteOrigin))
+            val captureScript = """
+                (function () {
+                    const done = (value) => { window.$resultName = JSON.stringify(value); };
+                    const parse = (payload) => {
+                        try {
+                            return JSON.parse(payload);
+                        } catch (error) {
+                            return { pages: [] };
+                        }
+                    };
+                    try {
+                        (${asset("dualeo_pages.js")})(
+                            (payload) => done({ ok: true, payload: parse(payload) }),
+                            (message) => done({ ok: false, error: String(message) }),
+                        );
+                    } catch (error) {
+                        done({ ok: false, error: (error && error.message) || String(error) });
+                    }
+                })();
+            """.trimIndent()
 
-            val captureScript = "((${asset("dualeo_pages.js")})(window.$passName, window.$rejectName));"
-            onPageFinished { evaluateJs(captureScript) }
+            val startScript = """
+                (function () {
+                    if (window.__duetStarted) return;
+                    window.__duetStarted = true;
+                    $captureScript
+                })();
+            """.trimIndent()
+
+            val readyScript = """
+                (function () {
+                    if (window.__duetStarted) return 'started';
+                    if (document.readyState === 'loading') return '';
+                    let best = 0;
+                    document.querySelectorAll('img, canvas').forEach((element) => {
+                        const parent = element.parentElement;
+                        if (!parent || parent === document.body || parent === document.documentElement) return;
+                        const count = parent.querySelectorAll('img, canvas').length;
+                        if (count > best) best = count;
+                    });
+                    return best >= 2 ? 'ready' : '';
+                })();
+            """.trimIndent()
+
+            onPageFinished { evaluateJs(startScript) }
 
             loadUrl(chapterUrl)
+
+            poll(interval = 300.milliseconds) {
+                evaluateJs(readyScript) { value ->
+                    if (value.contains("ready")) evaluateJs(startScript)
+                }
+            }
+
+            poll(interval = 500.milliseconds) {
+                evaluateJs("window.$resultName || ''") { value ->
+                    val text = runCatching { Json.decodeFromString<String>(value) }.getOrNull()
+                    if (text.isNullOrBlank()) return@evaluateJs
+                    resolve(text)
+                }
+            }
         }.let { payload ->
             val result = payload.parseAs<CaptureResult>()
-            result.pages
+            if (!result.ok) throw Exception(result.error ?: "capture failed")
+            result.payload?.pages.orEmpty()
         }
     }
 
@@ -231,11 +261,19 @@ abstract class DuaLeoTruyen : KeiSource() {
     private val dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
     private val dateZone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private val pageCaptures = LinkedHashMap<String, List<String>>(11, 0.75f, true)
-    private val captureMutex = Mutex()
-
     @Serializable
     private class CaptureResult(
-        val pages: List<String>,
+        val ok: Boolean = false,
+        val payload: CapturePayload? = null,
+        val error: String? = null,
     )
+
+    @Serializable
+    private class CapturePayload(
+        val pages: List<String> = emptyList(),
+    )
+
+    private companion object {
+        val IMAGE_EXTENSIONS = listOf(".webp", ".jpg", ".jpeg", ".png", ".gif", ".avif")
+    }
 }
