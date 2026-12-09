@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
@@ -40,11 +41,10 @@ internal class ChapterCapture(
     private val pages = ConcurrentHashMap<Int, CompletableDeferred<File>>()
 
     /** The furthest page the app has asked for. */
-    @Volatile
-    private var wanted = first
+    private val wanted = AtomicInteger(first)
 
     fun page(index: Int): CompletableDeferred<File> {
-        wanted = maxOf(wanted, index)
+        wanted.accumulateAndGet(index) { current, requested -> maxOf(current, requested) }
         return pages.getOrPut(index) { CompletableDeferred() }
     }
 
@@ -115,7 +115,7 @@ internal class ChapterCapture(
 
         // Paused ahead of the app; ends once it stops asking
         val idle = waitingSince ?: TimeSource.Monotonic.markNow().also { waitingSince = it }
-        if (target > wanted + PREFETCH) return if (idle.elapsedNow() > IDLE) Step.Done(Unit) else Step.Wait
+        if (target > wanted.get() + PREFETCH) return if (idle.elapsedNow() > IDLE) Step.Done(Unit) else Step.Wait
 
         val plate = reader.plates[target]
         val scale = reader.scale

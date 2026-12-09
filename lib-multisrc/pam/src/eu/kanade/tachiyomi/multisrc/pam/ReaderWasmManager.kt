@@ -2,10 +2,10 @@ package eu.kanade.tachiyomi.multisrc.pam
 
 import android.content.SharedPreferences
 import android.util.Base64
-import eu.kanade.tachiyomi.network.GET
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 @Serializable
 private class ReaderReleaseVersion(
@@ -56,7 +56,7 @@ internal class ReaderWasmManager(
         ?.let { Base64.decode(it, Base64.DEFAULT) }
 
     private fun fetch(): ByteArray? = runCatching {
-        val body = client.newCall(GET(MANIFEST_URL)).execute().use { response ->
+        val body = client.newCall(Request.Builder().url(MANIFEST_URL).get().build()).execute().use { response ->
             if (!response.isSuccessful) return null
             response.body.string()
         }
@@ -72,7 +72,7 @@ internal class ReaderWasmManager(
             stored()?.let { return it.also { cached = it } }
         }
 
-        val wasm = client.newCall(GET(RELEASE_BASE + file)).execute().use { response ->
+        val wasm = client.newCall(Request.Builder().url(RELEASE_BASE + file).get().build()).execute().use { response ->
             if (!response.isSuccessful) return null
             response.body.bytes()
         }
