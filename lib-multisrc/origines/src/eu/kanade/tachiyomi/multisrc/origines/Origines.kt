@@ -223,7 +223,9 @@ abstract class Origines : KeiSource() {
 
             SChapter.create().apply {
                 url = link.attr("href").toChapterSlug()
-                name = element.selectFirst("span.ori-chl-nom-long, span.ori-chl-nom")?.text() ?: link.text()
+                name = element.selectFirst("span.ori-chl-nom-long")?.text()
+                    ?: element.selectFirst("span.ori-chl-nom")?.text()
+                    ?: link.text()
                 dateUpload = parseChapterDate(element.selectFirst("span.ori-chl-date")?.attr("title"))
             }
         }
