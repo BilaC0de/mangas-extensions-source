@@ -13,6 +13,7 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
+import keiyoushi.network.setDesktopUserAgent
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -104,9 +105,7 @@ abstract class ScanManga :
     private suspend fun getTopPage(path: String, page: Int): MangasPage {
         val siteUrl = "https://www.$domain"
         val topUrl = "$siteUrl$path"
-        val desktopHeaders = headers.newBuilder()
-            .set("User-Agent", desktopUserAgent)
-            .build()
+        val desktopHeaders = headers.newBuilder().setDesktopUserAgent().build()
 
         if (page == 1) {
             val document = client.get(topUrl, desktopHeaders, Fetch.DOCUMENT).asJsoup()
@@ -161,13 +160,6 @@ abstract class ScanManga :
 
         return TopList(mangas.withoutNovels(), mangas.size)
     }
-
-    // The desktop TOP pages are served to a desktop User-Agent: the version follows the WebView's
-    private val desktopUserAgent: String
-        get() {
-            val chrome = Regex("""Chrome/(\d+)""").find(headers["User-Agent"].orEmpty())?.groupValues?.get(1) ?: "140"
-            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36"
-        }
 
     private suspend fun getPopularMobile(): MangasPage {
         val mangas = client.get("$baseUrl/TOP-Manga-Webtoon-47.html", Fetch.DOCUMENT).asJsoup().select("#carouselTOPContainer div.top").mapNotNull { element ->

@@ -34,7 +34,8 @@ abstract class KeyoappV2 : KeyoappBase() {
             .build()
         val document = client.get(url, Fetch.DOCUMENT).asJsoup()
         val mangas = document.select("article.ru-card").filterNot { it.isNovel() }.map { it.toLatestSManga() }
-        val hasNextPage = document.selectFirst("button[aria-label=\"Next recently updated page\"]:not([disabled])") != null
+        // The site renamed the pager label from "Next recently updated page" to "Next page of Recently Updated".
+        val hasNextPage = document.selectFirst("button[aria-label^=Next]:not([disabled])") != null
         return MangasPage(mangas, hasNextPage)
     }
 
@@ -168,6 +169,7 @@ abstract class KeyoappV2 : KeyoappBase() {
                     setUrlWithoutDomain(element.absUrl("href"))
                     name = if (locked) "🔒 $label" else label
                     element.attr("data-ch-date").toLongOrNull()?.let { dateUpload = it * 1000 }
+                    thumbnail = element.absUrl("data-ch-cover").ifEmpty { null }?.let { SChapter.Thumbnail(it) }
                 }
             }
     }
