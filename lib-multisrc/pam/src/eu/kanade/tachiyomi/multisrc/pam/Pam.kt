@@ -17,9 +17,11 @@ import keiyoushi.utils.applicationContext
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -267,19 +269,27 @@ abstract class Pam :
         val request = chain.request()
         if (request.url.fragment == COVER_FRAGMENT) {
             val url = request.url.newBuilder().fragment(null).build().toString()
-            val cover = awaitFile { covers.get(url).await() }
+            val cover = awaitFile("Cover $url") { covers.get(url).await() }
             return fileResponse(request, cover.file, cover.type)
         }
         val index = request.url.fragment?.takeIf { it.startsWith(PAGE_FRAGMENT) }?.removePrefix(PAGE_FRAGMENT)?.toIntOrNull()
             ?: return chain.proceed(request)
-        val file = awaitFile { capture(request.url.encodedPath, index).page(index).await() }
+        val file = awaitFile("Page ${index + 1} of ${request.url.encodedPath}") {
+            capture(request.url.encodedPath, index).page(index).await()
+        }
         return fileResponse(request, file, "image/jpeg")
     }
 
-    private fun <T> awaitFile(block: suspend () -> T): T = try {
+    private fun <T> awaitFile(context: String, block: suspend () -> T): T = try {
         runBlocking { withTimeout(PAGE_TIMEOUT) { block() } }
+    } catch (e: TimeoutCancellationException) {
+        throw IOException("Timed out after ${PAGE_TIMEOUT.inWholeMinutes} minutes waiting for $context. The reader may have stopped responding.", e)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        throw IOException("$context failed: ${e.message ?: e.javaClass.simpleName}", e)
     } catch (e: Throwable) {
-        throw e as? IOException ?: IOException(e.message ?: "The site's page did not load", e)
+        throw IOException("$context failed unexpectedly: ${e.message ?: e.javaClass.simpleName}", e)
     }
 
     private fun fileResponse(request: Request, file: File, type: String) = Response.Builder()

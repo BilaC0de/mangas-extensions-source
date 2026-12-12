@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import keiyoushi.utils.WebViewScope
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.parseAs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,20 @@ internal class ChapterCapture(
     // Some WebViews only paint what would fit on the phone's own screen, so the frame is no taller
     private val frameHeight = minOf(MAX_FRAME_HEIGHT, applicationContext.resources.displayMetrics.heightPixels)
 
+    private var target = first
+    private var bitmap: Bitmap? = null
+    private var filled = 0
+    private var challengeSince: TimeMark? = null
+    private var drawSince: TimeMark? = null
+    private var idleSince: TimeMark? = null
+    private var resized = false
+    private var retries = 0
+    private var dismissals = 0
+    private val encoding = Collections.synchronizedList(mutableListOf<Job>())
+    private var lastSpot: Triple<Int, Int, Float>? = null
+    private var stuck = 0
+    private var pending: Segment? = null
+
     private val job = scope.launch(Dispatchers.IO) {
         try {
             dir.mkdirs()
@@ -61,14 +76,19 @@ internal class ChapterCapture(
             synchronized(encoding) { encoding.toList() }.joinAll()
             val ended = IOException("The chapter's reader closed")
             pages.values.forEach { it.completeExceptionally(ended) }
+        } catch (e: CancellationException) {
+            pageCount.cancel(e)
+            pages.values.forEach { it.cancel(e) }
+            throw e
         } catch (e: Throwable) {
-            pageCount.completeExceptionally(e)
-            pages.values.forEach { it.completeExceptionally(e) }
+            val error = IOException("Reader capture for $url failed near page ${target + 1}: ${e.message ?: e.javaClass.simpleName}", e)
+            pageCount.completeExceptionally(error)
+            pages.values.forEach { it.completeExceptionally(error) }
         }
     }
 
     fun close() {
-        job.cancel()
+        job.cancel(CancellationException("Reader capture closed for $url"))
         dir.deleteRecursively()
     }
 
@@ -83,30 +103,19 @@ internal class ChapterCapture(
         step(surface, snapshot.parseAs())
     }
 
-    private var target = first
-    private var bitmap: Bitmap? = null
-    private var filled = 0
-    private var waitingSince: TimeMark? = null
-    private var resized = false
-    private var retries = 0
-    private var dismissals = 0
-    private val encoding = Collections.synchronizedList(mutableListOf<Job>())
-    private var lastSpot: Triple<Int, Int, Float>? = null
-    private var stuck = 0
-    private var pending: Segment? = null
-
     private fun WebViewScope<Unit>.step(surface: Surface, reader: ReaderPage): Step<Unit> {
         // The reader shows placeholder plates until it has the chapter's page list, and draws pages only after
         when (reader.gate) {
             // Turnstile may pass by itself, like a Cloudflare check
             "check" -> {
-                val since = waitingSince ?: TimeSource.Monotonic.markNow().also { waitingSince = it }
+                val since = challengeSince ?: TimeSource.Monotonic.markNow().also { challengeSince = it }
                 if (since.elapsedNow() > CHECK_WAIT) throw IOException(SOLVE_IN_WEBVIEW)
                 return Step.Wait
             }
             "locked" -> throw IOException(LOCKED)
             "hidden" -> throw IOException(HIDDEN)
         }
+        challengeSince = null
         if (!pageCount.isCompleted) {
             if (reader.plates.none { it.drawn }) return waitForDraw()
             pageCount.complete(reader.plates.size)
@@ -114,11 +123,15 @@ internal class ChapterCapture(
         if (target >= reader.plates.size) return Step.Done(Unit)
 
         // Paused ahead of the app; ends once it stops asking
-        val idle = waitingSince ?: TimeSource.Monotonic.markNow().also { waitingSince = it }
-        if (target > wanted.get() + PREFETCH) return if (idle.elapsedNow() > IDLE) Step.Done(Unit) else Step.Wait
+        if (target > wanted.get() + PREFETCH) {
+            val idle = idleSince ?: TimeSource.Monotonic.markNow().also { idleSince = it }
+            return if (idle.elapsedNow() > IDLE) Step.Done(Unit) else Step.Wait
+        }
+        idleSince = null
 
         val plate = reader.plates[target]
         val scale = reader.scale
+        if (plate.drawn) drawSince = null
         // Close the site's floating ad the way a reader does; a few tries in case it comes back
         reader.dismiss?.takeIf { dismissals < MAX_DISMISSALS }?.let { close ->
             dismissals++
@@ -138,7 +151,8 @@ internal class ChapterCapture(
         if (!plate.drawn) {
             // Below the screen: bring it up, the reader draws it on the way
             if (plate.top > reader.height * 0.5f) return scroll(reader, plate, plate.top - reader.height * 0.25f)
-            if (idle.elapsedNow() > DRAW_WAIT) throw IOException("The site's reader did not draw page ${target + 1}")
+            val since = drawSince ?: TimeSource.Monotonic.markNow().also { drawSince = it }
+            if (since.elapsedNow() > DRAW_WAIT) throw IOException("The site's reader did not draw page ${target + 1} within one minute")
             return Step.Wait
         }
         // One frame pixel per canvas pixel
@@ -174,7 +188,7 @@ internal class ChapterCapture(
             if (confirmed) {
                 Canvas(page).drawBitmap(segment.bitmap, 0f, segment.from.toFloat(), null)
                 filled = segment.until
-                waitingSince = null
+                drawSince = null
                 retries = 0
             }
             segment.bitmap.recycle()
@@ -209,7 +223,7 @@ internal class ChapterCapture(
     private class Segment(val bitmap: Bitmap, val target: Int, val plateTop: Int, val from: Int, val until: Int)
 
     private fun waitForDraw(): Step<Unit> {
-        val since = waitingSince ?: TimeSource.Monotonic.markNow().also { waitingSince = it }
+        val since = drawSince ?: TimeSource.Monotonic.markNow().also { drawSince = it }
         if (since.elapsedNow() > DRAW_WAIT) throw IOException("The site's reader did not draw the chapter")
         return Step.Wait
     }
@@ -221,10 +235,15 @@ internal class ChapterCapture(
         val file = File(dir, "$index.jpg")
         encoding += scope.launch(Dispatchers.IO) {
             try {
-                file.outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+                val written = file.outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+                if (!written) throw IOException("JPEG encoding returned no data")
                 pages.getOrPut(index) { CompletableDeferred() }.complete(file)
+            } catch (e: CancellationException) {
+                pages.getOrPut(index) { CompletableDeferred() }.cancel(e)
+                throw e
             } catch (e: Throwable) {
-                pages.getOrPut(index) { CompletableDeferred() }.completeExceptionally(e)
+                pages.getOrPut(index) { CompletableDeferred() }
+                    .completeExceptionally(IOException("Could not encode page ${index + 1} of $url: ${e.message ?: e.javaClass.simpleName}", e))
             } finally {
                 page.recycle()
             }

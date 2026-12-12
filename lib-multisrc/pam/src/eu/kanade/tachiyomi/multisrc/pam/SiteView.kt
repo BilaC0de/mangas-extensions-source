@@ -134,7 +134,9 @@ internal class SiteView(
                     }
                 }
                 onReceivedError { request, error ->
-                    if (request.isForMainFrame) reject(IOException(error.description.toString()))
+                    if (request.isForMainFrame) {
+                        reject(IOException("WebView could not load ${request.url}: ${error.description} (error ${error.errorCode})"))
+                    }
                 }
                 // The page's reads run in a world of their own: they share its DOM but none of its JavaScript
                 var acting = false
@@ -150,7 +152,14 @@ internal class SiteView(
                         }
                         page.status != null -> {
                             if (page.status == 403 || page.status == 429) refusedAt = TimeSource.Monotonic.markNow()
-                            reject(IOException("HTTP error ${page.status}"))
+                            val reason = when (page.status) {
+                                401 -> "authentication is required"
+                                403 -> "access was denied; the site may require verification"
+                                429 -> "the site is rate limiting requests; wait a few minutes before retrying"
+                                in 500..599 -> "the site reported a server error"
+                                else -> "the site rejected the request"
+                            }
+                            reject(IOException("The site returned HTTP ${page.status} while loading ${url.toHttpUrl().encodedPath}: $reason"))
                         }
                         else -> {
                             challengeSince = null
