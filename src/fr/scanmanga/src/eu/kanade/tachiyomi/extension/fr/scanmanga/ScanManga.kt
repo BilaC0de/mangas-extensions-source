@@ -289,7 +289,7 @@ abstract class ScanManga :
                     append(chapterName)
                     if (!extraTitle.isNullOrEmpty()) append(" - $extraTitle")
                 }
-                scanlator = scanlatorTeam
+                scanlators = scanlatorTeam?.let(::listOf).orEmpty()
                 // setUrlWithoutDomain() would strip the publisher's host, so its absolute URL is kept as is
                 if (licensed) url = href else setUrlWithoutDomain(href)
             }
