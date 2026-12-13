@@ -15,13 +15,19 @@
     }
     const items = [...titles].filter(([path]) => covers.has(path)).map(([path, title]) => ({ path, title, cover: covers.get(path) }));
 
-    // Current page in the "go to" field, last page after it as "/ N"
     const goTo = main.querySelector('input[inputmode="numeric"]');
-    const last = goTo && Number(goTo.parentElement.parentElement.textContent.match(/\/\s*(\d+)/)?.[1]);
+    const pager = goTo?.parentElement?.parentElement;
+    const buttons = pager?.querySelectorAll('button');
+    const nextButton = pager?.querySelector('div > button:last-child') ?? buttons?.[buttons.length - 1];
+    const last = pager && Number(pager.textContent.match(/\/\s*(\d+)/)?.[1]);
     const page = goTo && Number(goTo.value);
+    // Filtered listings may not expose the page count consistently, so trust the next control first.
+    const hasNextPage = nextButton
+        ? !nextButton.disabled && nextButton.getAttribute('aria-disabled') !== 'true'
+        : Boolean(page && last && page < last);
 
     // No cards and no pager: an empty result once the page has settled
     const settled = performance.now() - performance.getEntriesByType('navigation')[0].loadEventEnd > settleMs;
     if (!items.length && !settled) return null;
-    return { items, hasNextPage: Boolean(page && last && page < last) };
+    return { items, hasNextPage };
 }
