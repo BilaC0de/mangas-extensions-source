@@ -13,15 +13,19 @@ internal fun SManga.toLib(): LibSManga = LibSManga.create().also {
     it.url = url
     it.title = title
     it.thumbnail_url = thumbnailUrl
+    if (AppSupport.banner) it.banner = banner
     it.artist = artist
     it.author = author
     it.status = status.toLib()
+    if (AppSupport.contentRating) it.contentRating = contentRating?.toLib()
     it.description = description
     if (AppSupport.genres) {
         it.genres = genres
     } else {
         it.genre = genres.joinToString().ifEmpty { null }
     }
+    if (AppSupport.trackers) it.trackers = trackers.toLib()
+    if (AppSupport.readingMode) it.readingMode = readingMode?.toLib()
     it.update_strategy = updateStrategy.toLib()
     it.memo = memo
     it.initialized = initialized
@@ -31,11 +35,15 @@ internal fun LibSManga.toCore(): SManga = SManga(
     url = url,
     title = title,
     thumbnailUrl = thumbnail_url,
+    banner = if (AppSupport.banner) banner else null,
     artist = artist,
     author = author,
     status = status.toCoreStatus(),
+    contentRating = if (AppSupport.contentRating) contentRating?.toCore() else null,
     description = description,
     genres = if (AppSupport.genres) genres else genre.splitList(),
+    trackers = if (AppSupport.trackers) trackers.toCore() else SManga.Trackers(),
+    readingMode = if (AppSupport.readingMode) readingMode?.toCore() else null,
     updateStrategy = update_strategy.toCore(),
     memo = memo,
     initialized = initialized,
@@ -43,7 +51,7 @@ internal fun LibSManga.toCore(): SManga = SManga(
 
 internal fun SChapter.toLib(): LibSChapter = LibSChapter.create().also {
     it.url = url
-    it.name = name
+    it.name = if (hasMusic && !AppSupport.chapterMusic) "$name ♫" else name
     it.chapter_number = chapterNumber
     if (AppSupport.scanlators) {
         it.scanlators = scanlators
@@ -53,6 +61,7 @@ internal fun SChapter.toLib(): LibSChapter = LibSChapter.create().also {
     it.date_upload = dateUpload
     it.memo = memo
     if (AppSupport.chapterThumbnail) it.thumbnail = thumbnail?.toLib()
+    if (AppSupport.chapterMusic) it.hasMusic = hasMusic
 }
 
 internal fun LibSChapter.toCore(): SChapter = SChapter(
@@ -62,12 +71,18 @@ internal fun LibSChapter.toCore(): SChapter = SChapter(
     scanlators = if (AppSupport.scanlators) scanlators else scanlator.splitList(),
     dateUpload = date_upload,
     thumbnail = if (AppSupport.chapterThumbnail) thumbnail?.toCore() else null,
+    hasMusic = AppSupport.chapterMusic && hasMusic,
     memo = memo,
 )
 
-internal fun Page.toLib(): LibPage = LibPage(index, url, imageUrl, null)
+// The (index, url, imageUrl, uri) constructor and index are the ones every app has
+@Suppress("DEPRECATION")
+internal fun Page.toLib(): LibPage = LibPage(index, url, imageUrl, null).also {
+    if (AppSupport.pageMusic) it.musicKey = musicKey
+}
 
-internal fun LibPage.toCore(): Page = Page(index, url, imageUrl)
+@Suppress("DEPRECATION")
+internal fun LibPage.toCore(): Page = Page(index, url, imageUrl, musicKey = if (AppSupport.pageMusic) musicKey else null)
 
 internal fun MangasPage.toLib(): LibMangasPage = LibMangasPage(mangas.map { it.toLib() }, hasNextPage)
 
@@ -79,6 +94,43 @@ private fun String?.splitList(): List<String> = this?.split(", ")?.map { it.trim
 private fun SChapter.Thumbnail.toLib(): LibSChapter.Thumbnail = LibSChapter.Thumbnail(url, aspectRatio)
 
 private fun LibSChapter.Thumbnail.toCore(): SChapter.Thumbnail = SChapter.Thumbnail(url, aspectRatio)
+
+// Enums by name, so a value a newer app adds reads back as null
+private fun SManga.ContentRating.toLib(): LibSManga.ContentRating = LibSManga.ContentRating.valueOf(name)
+
+private fun LibSManga.ContentRating.toCore(): SManga.ContentRating? = SManga.ContentRating.entries.find { it.name == name }
+
+private fun SManga.ReadingMode.toLib(): LibSManga.ReadingMode = LibSManga.ReadingMode.valueOf(name)
+
+private fun LibSManga.ReadingMode.toCore(): SManga.ReadingMode? = SManga.ReadingMode.entries.find { it.name == name }
+
+private fun SManga.Trackers.toLib(): Map<LibSManga.Tracker, String> = listOfNotNull(
+    aniList?.let { LibSManga.Tracker.AniList to it },
+    bangumi?.let { LibSManga.Tracker.Bangumi to it },
+    comick?.let { LibSManga.Tracker.Comick to it },
+    hikka?.let { LibSManga.Tracker.Hikka to it },
+    kitsu?.let { LibSManga.Tracker.Kitsu to it },
+    mangaBaka?.let { LibSManga.Tracker.MangaBaka to it },
+    mangaUpdates?.let { LibSManga.Tracker.MangaUpdates to it },
+    myAnimeList?.let { LibSManga.Tracker.MyAnimeList to it },
+    shikimori?.let { LibSManga.Tracker.Shikimori to it },
+    animePlanet?.let { LibSManga.Tracker.AnimePlanet to it },
+    novelUpdates?.let { LibSManga.Tracker.NovelUpdates to it },
+).toMap()
+
+private fun Map<LibSManga.Tracker, String>.toCore() = SManga.Trackers(
+    aniList = this[LibSManga.Tracker.AniList],
+    bangumi = this[LibSManga.Tracker.Bangumi],
+    comick = this[LibSManga.Tracker.Comick],
+    hikka = this[LibSManga.Tracker.Hikka],
+    kitsu = this[LibSManga.Tracker.Kitsu],
+    mangaBaka = this[LibSManga.Tracker.MangaBaka],
+    mangaUpdates = this[LibSManga.Tracker.MangaUpdates],
+    myAnimeList = this[LibSManga.Tracker.MyAnimeList],
+    shikimori = this[LibSManga.Tracker.Shikimori],
+    animePlanet = this[LibSManga.Tracker.AnimePlanet],
+    novelUpdates = this[LibSManga.Tracker.NovelUpdates],
+)
 
 private fun UpdateStrategy.toLib(): LibUpdateStrategy = when (this) {
     UpdateStrategy.ALWAYS_UPDATE -> LibUpdateStrategy.ALWAYS_UPDATE
