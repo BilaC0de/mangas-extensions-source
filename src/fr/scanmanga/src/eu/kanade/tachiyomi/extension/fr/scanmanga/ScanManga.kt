@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.fr.scanmanga
 import android.content.ComponentName
 import android.content.Intent
 import android.util.Base64
+import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -60,6 +61,11 @@ abstract class ScanManga :
     private val preferences by getPreferencesLazy()
 
     private val popularDesktop get() = preferences.getBoolean(POPULAR_DESKTOP_PREF_KEY, false)
+
+    private val webViewRequestedWith get() = preferences.getString(REQUESTED_WITH_PREF_KEY, REQUESTED_WITH_DEFAULT)
+        ?.trim()
+        .orEmpty()
+        .ifEmpty { REQUESTED_WITH_DEFAULT }
 
     private val domain get() = baseUrl.toHttpUrl().topPrivateDomain()!!
     private val baseImageUrl get() = "https://static.$domain/img/manga"
@@ -380,7 +386,7 @@ abstract class ScanManga :
         if (page.url.isEmpty()) this else newBuilder().header("Referer", page.url).build()
     }
 
-    // The site answers app WebViews with a fake 404 on every request carrying their default value
+    // Limits the bridge, the injected script and the header to the site's own pages
     private val siteOrigins get() = setOf("https://*.$domain")
 
     private val webViewMutex = Mutex()
@@ -410,7 +416,7 @@ abstract class ScanManga :
         return runWebView<LelCall?>(45.seconds) {
             userAgent = headers["User-Agent"]!!
             blockImages = true
-            setOriginMatchedHeader("X-Requested-With", "", siteOrigins)
+            setOriginMatchedHeader("X-Requested-With", webViewRequestedWith, siteOrigins)
             webMessageBridge(bridge, siteOrigins) { message ->
                 val lelCall = message.parseAs<LelCall>()
                 // Third-party scripts share this page and can call the hook too
@@ -473,11 +479,23 @@ abstract class ScanManga :
             summary = "Charge la page Populaire avec un user agent PC pour obtenir les covers verticales. Si désactivé, la version mobile du site est utilisée."
             setDefaultValue(false)
         }.also { screen.addPreference(it) }
+        EditTextPreference(screen.context).apply {
+            key = REQUESTED_WITH_PREF_KEY
+            title = "Lecteur : valeur de X-Requested-With"
+            summary = "Valeur envoyée par la WebView du lecteur. Si les chapitres ne se chargent plus, essayez une autre valeur. Vide : valeur par défaut ($REQUESTED_WITH_DEFAULT)."
+            dialogTitle = title
+            setDefaultValue(REQUESTED_WITH_DEFAULT)
+        }.also { screen.addPreference(it) }
     }
 
     companion object {
         private const val POPULAR_DESKTOP_PREF_KEY = "popular_desktop"
         private const val NOVEL_TITLE_SUFFIX = "(Novel)"
+
+        private const val REQUESTED_WITH_PREF_KEY = "requested_with"
+
+        // The site serves a blank page for an empty value and a fake 404 for Chrome's; this one is let through
+        private const val REQUESTED_WITH_DEFAULT = "org.mozilla.firefox"
 
         private const val TOP_ALL_PATH = "/TOP-Manga-Webtoon-47.html"
         private val TOP_CONFIG_REGEX = Regex("""topSeriesConfig\s*=\s*(\{[^}]*\})""")
