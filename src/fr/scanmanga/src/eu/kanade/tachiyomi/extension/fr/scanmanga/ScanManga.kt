@@ -21,8 +21,10 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.getUrlWithoutDomain
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.escapeMarkdown
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.inflate
 import keiyoushi.utils.ownTextOrNull
@@ -157,11 +159,11 @@ abstract class ScanManga :
             val mangaTitle = element.selectFirst("img")?.attr("title")?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
 
-            SManga.create().apply {
-                title = mangaTitle
-                setUrlWithoutDomain(link.absUrl("href"))
-                thumbnailUrl = element.extractThumbnail()
-            }
+            SManga(
+                url = getUrlWithoutDomain(link.absUrl("href")),
+                title = mangaTitle,
+                thumbnailUrl = element.extractThumbnail(),
+            )
         }.distinctBy { it.url }
 
         return TopList(mangas.withoutNovels(), mangas.size)
@@ -171,11 +173,11 @@ abstract class ScanManga :
         val mangas = client.get("$baseUrl/TOP-Manga-Webtoon-47.html", Fetch.DOCUMENT).asJsoup().select("#carouselTOPContainer div.top").mapNotNull { element ->
             val titleElement = element.selectFirst("a.atop") ?: return@mapNotNull null
 
-            SManga.create().apply {
-                title = titleElement.text()
-                setUrlWithoutDomain(titleElement.attr("href"))
-                thumbnailUrl = element.extractThumbnail()
-            }
+            SManga(
+                url = getUrlWithoutDomain(titleElement.absUrl("href")),
+                title = titleElement.text(),
+                thumbnailUrl = element.extractThumbnail(),
+            )
         }
 
         return MangasPage(mangas.withoutNovels(), false)
@@ -186,11 +188,11 @@ abstract class ScanManga :
         val mangas = client.get(baseUrl, Fetch.DOCUMENT).asJsoup().select("#content_news .publi").mapNotNull { element ->
             val mangaElement = element.selectFirst("a.l_manga") ?: return@mapNotNull null
 
-            SManga.create().apply {
-                title = mangaElement.text()
-                setUrlWithoutDomain(mangaElement.attr("href"))
-                thumbnailUrl = element.extractThumbnail()
-            }
+            SManga(
+                url = getUrlWithoutDomain(mangaElement.absUrl("href")),
+                title = mangaElement.text(),
+                thumbnailUrl = element.extractThumbnail(),
+            )
         }
 
         return MangasPage(mangas.withoutNovels(), false)
@@ -210,9 +212,7 @@ abstract class ScanManga :
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.topPrivateDomain() != domain || !MANGA_PATH_REGEX.matches(url.encodedPath)) return null
 
-        return mangaDetailsParse(client.get(baseUrl + url.encodedPath, Fetch.DOCUMENT).asJsoup()).apply {
-            this.url = url.encodedPath
-        }
+        return mangaDetailsParse(client.get(baseUrl + url.encodedPath, Fetch.DOCUMENT).asJsoup(), url.encodedPath)
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -230,13 +230,7 @@ abstract class ScanManga :
 
         // No results come back as `[]` instead of an object
         val mangas = client.get(url, searchHeaders, Fetch.XHR).parseAs<MangaSearchDto> { if (it == "[]") """{"title":null}""" else it }
-            .title?.map {
-                SManga.create().apply {
-                    title = it.nomMatch
-                    setUrlWithoutDomain(it.url)
-                    thumbnailUrl = "$baseImageUrl/${it.image}"
-                }
-            }.orEmpty()
+            .title?.map { it.toSManga(baseImageUrl) }.orEmpty()
 
         return MangasPage(mangas.withoutNovels(), false)
     }
@@ -250,30 +244,37 @@ abstract class ScanManga :
     ): SMangaUpdate {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         return SMangaUpdate(
-            mangaDetailsParse(document),
+            mangaDetailsParse(document, manga.url),
             if (fetchChapters) chapterListParse(document) else chapters,
         )
     }
 
-    private fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
-        title = document.selectFirst("meta[itemprop=name]")!!.attr("content")
-        // The itemprop div only holds the "Auteur/Artiste" label
-        author = document.selectFirst("div[itemprop=author]")?.parent()?.ownTextOrNull()
-        description = document.selectFirst("div.titres_desc[itemprop=description]")?.text()
-        genres = document.selectFirst("span[itemprop=genre]")?.let { demo ->
-            (listOf(demo.text()) + demo.parent()?.ownText().orEmpty().split(","))
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-        }.orEmpty()
-
+    private fun mangaDetailsParse(document: Document, url: String): SManga {
         val statutText = document.selectFirst("div.titres_souspart:has(div:containsOwn(Statut))")?.ownText()?.lowercase().orEmpty()
-        status = when {
-            "en cours" in statutText -> SManga.Status.ONGOING
-            "terminé" in statutText -> SManga.Status.COMPLETED
-            else -> SManga.Status.UNKNOWN
-        }
+        // Chapters are listed, but only external publishers host them
+        val licensed = document.selectFirst("div.chapt_m") != null &&
+            document.selectFirst("div.chapt_m td.publimg a[href*=/lecture-en-ligne/]") == null
 
-        thumbnailUrl = document.selectFirst("meta[itemprop=image]")?.absUrl("content")
+        return SManga(
+            url = url,
+            title = document.selectFirst("meta[itemprop=name]")!!.attr("content"),
+            // The itemprop div only holds the "Auteur/Artiste" label
+            author = document.selectFirst("div[itemprop=author]")?.parent()?.ownTextOrNull(),
+            description = document.selectFirst("div.titres_desc[itemprop=description]")?.text()?.escapeMarkdown(),
+            genres = document.selectFirst("span[itemprop=genre]")?.let { demo ->
+                (listOf(demo.text()) + demo.parent()?.ownText().orEmpty().split(","))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            }.orEmpty(),
+            status = when {
+                licensed -> SManga.Status.LICENSED
+                "en cours" in statutText -> SManga.Status.ONGOING
+                "en pause" in statutText -> SManga.Status.ON_HIATUS
+                "terminé" in statutText -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
+            },
+            thumbnailUrl = document.selectFirst("meta[itemprop=image]")?.absUrl("content"),
+        )
     }
 
     private fun chapterListParse(document: Document): List<SChapter> {
@@ -289,15 +290,16 @@ abstract class ScanManga :
             // Licensed chapters link to a publisher's own reader (izneo, mangaplus, ono.live...) instead of this site
             val licensed = href.toHttpUrlOrNull()?.topPrivateDomain() != domain || "/lecture-en-ligne/" !in href
 
-            SChapter.create().apply {
+            SChapter(
+                // getUrlWithoutDomain() would strip the publisher's host, so its absolute URL is kept as is
+                url = if (licensed) href else getUrlWithoutDomain(href),
                 name = buildString {
                     if (licensed) append("🔒 ")
                     append(chapterName)
                     if (!extraTitle.isNullOrEmpty()) append(" - $extraTitle")
-                }
-                scanlators = scanlatorTeam?.let(::listOf).orEmpty()
-                // setUrlWithoutDomain() would strip the publisher's host, so its absolute URL is kept as is
-                if (licensed) url = href else setUrlWithoutDomain(href)
+                },
+            ).apply {
+                scanlators = listOfNotNull(scanlatorTeam)
             }
         }
     }
@@ -308,8 +310,6 @@ abstract class ScanManga :
     override fun getChapterUrl(chapter: SChapter): String = if (chapter.isLicensed()) chapter.url else super.getChapterUrl(chapter)
 
     // Pages
-    private val multipleSpaces = Regex("""\s+""")
-
     // A valid answer is plain base64: anything else is an error message from the API
     private fun String.isDataApiError(): Boolean {
         val answer = trim()
@@ -319,7 +319,7 @@ abstract class ScanManga :
     private fun dataAPI(data: String, idc: Int): UrlPayload {
         val answer = data.trim()
         if (answer.isDataApiError()) {
-            error("Received error response from data API: ${multipleSpaces.replace(answer, " ")}")
+            error("Received error response from data API: ${MULTIPLE_SPACES_REGEX.replace(answer, " ")}")
         }
 
         val inflated = String(Base64.decode(answer, Base64.NO_WRAP or Base64.NO_PADDING).inflate())
@@ -349,8 +349,8 @@ abstract class ScanManga :
         }
 
         return dataAPI(data, chapterId)
-            .generateImageUrls()
-            .map { Page(it.first, url = chapterUrl, imageUrl = it.second) }
+            .imageUrls()
+            .mapIndexed { index, imageUrl -> Page(index, url = chapterUrl, imageUrl = imageUrl) }
     }
 
     /**
@@ -358,25 +358,24 @@ abstract class ScanManga :
      */
     private suspend fun sendLelCall(lelCall: LelCall): String = withContext(Dispatchers.IO) {
         val origin = lelCall.headers["source"]?.toHttpUrlOrNull()?.run { "$scheme://$host" } ?: baseUrl
+        val lelHeaders = headers.newBuilder().apply {
+            lelCall.headers.forEach { (name, value) -> set(name, value) }
+            set("Origin", origin)
+            set("Referer", "$origin/")
+            set("Accept", "*/*")
+            set("Sec-Fetch-Dest", "empty")
+            set("Sec-Fetch-Mode", "cors")
+            set("Sec-Fetch-Site", "same-site")
+        }.build()
         val request = Request.Builder()
             .url(lelCall.url)
-            .headers(
-                headers.newBuilder().apply {
-                    lelCall.headers.forEach { (name, value) -> set(name, value) }
-                    set("Origin", origin)
-                    set("Referer", "$origin/")
-                    set("Accept", "*/*")
-                    set("Sec-Fetch-Dest", "empty")
-                    set("Sec-Fetch-Mode", "cors")
-                    set("Sec-Fetch-Site", "same-site")
-                }.build(),
-            )
+            .headers(lelHeaders)
             .post(lelCall.body.toRequestBody("application/json; charset=UTF-8".toMediaType()))
             .build()
 
         noCookieClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("La liste des pages a été refusée (HTTP ${response.code}).")
-            response.body?.string().orEmpty()
+            response.body.string()
         }
     }
 
@@ -385,6 +384,17 @@ abstract class ScanManga :
     override fun getImageRequest(page: Page): Request = super.getImageRequest(page).run {
         if (page.url.isEmpty()) this else newBuilder().header("Referer", page.url).build()
     }
+
+    // The reader downloads pages with fetch(); the image host blocks requests sent as images
+    override val imageFetch get() = Fetch.XHR
+
+    // Filters
+    override fun getFilterList(data: JsonElement?): FilterList = FilterList(
+        Filter.Header("Le Top est ignoré dès qu'une recherche est saisie."),
+        TopFilter(),
+    )
+
+    private class TopFilter : Filter.Select<String>("Top", arrayOf("Aucun") + TOP_CATEGORIES.map { it.first })
 
     // Limits the bridge, the injected script and the header to the site's own pages
     private val siteOrigins get() = setOf("https://*.$domain")
@@ -462,16 +472,6 @@ abstract class ScanManga :
         runCatching { applicationContext.startActivity(intent) }
     }
 
-    // The reader downloads pages with fetch(); the image host blocks requests sent as images
-    override val imageFetch get() = Fetch.XHR
-
-    override fun getFilterList(data: JsonElement?): FilterList = FilterList(
-        Filter.Header("Le Top est ignoré dès qu'une recherche est saisie."),
-        TopFilter(),
-    )
-
-    private class TopFilter : Filter.Select<String>("Top", arrayOf("Aucun") + TOP_CATEGORIES.map { it.first })
-
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         SwitchPreferenceCompat(screen.context).apply {
             key = POPULAR_DESKTOP_PREF_KEY
@@ -525,6 +525,7 @@ abstract class ScanManga :
         private const val TOP_MAX = 5000
         private val MANGA_PATH_REGEX = Regex("""/\d+(?:-\d+)?/[^/]+\.html""")
         private val CHAPTER_PREFIX_REGEX = Regex("""^Ch\.\s*""")
+        private val MULTIPLE_SPACES_REGEX = Regex("""\s+""")
 
         // Base64 (standard or URL-safe alphabet), possibly wrapped over several lines
         private val BASE64_REGEX = Regex("""[A-Za-z0-9+/_=\s-]+""")

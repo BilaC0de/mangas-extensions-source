@@ -83,6 +83,8 @@ class FullAlbum(
     @SerialName("number_of_animated_pictures")
     val numberOfAnimatedPictures: Int,
     val content: ItemWithTitle,
+    val created: Double?,
+    val modified: Double?,
 )
 
 @Serializable
