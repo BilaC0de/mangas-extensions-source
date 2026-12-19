@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.extension.fr.scanmanga
 
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.getUrlWithoutDomain
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -17,18 +19,14 @@ class UrlPayload(
     private val c: String,
     private val p: Map<String, PageDto>,
 ) {
-    fun imageUrls(): List<String> = p.entries
-        .filter { it.key.toIntOrNull() != null }
-        .sortedBy { it.key.toInt() }
-        .map { (_, page) -> "https://$dN/$s/$v/$c/${page.f}.${page.e}" }
+    fun imageUrls(): List<String> {
+        val baseUrl = "https://$dN/$s/$v/$c"
+        return p.entries
+            .mapNotNull { (key, page) -> key.toIntOrNull()?.let { it to "$baseUrl/${page.f}.${page.e}" } }
+            .sortedBy { it.first } // sort by page index
+            .map { it.second }
+    }
 }
-
-@Serializable
-class ReaderEvent(
-    val lelCall: LelCall?,
-    val status: Int = 0,
-    val challenge: Boolean = false,
-)
 
 @Serializable
 class LelCall(
@@ -49,11 +47,17 @@ class MangaItemDto(
     val image: String,
 )
 
+fun MangaItemDto.toSManga(baseImageUrl: String) = SManga(
+    url = getUrlWithoutDomain(url),
+    title = nomMatch,
+    thumbnailUrl = "$baseImageUrl/$image",
+)
+
 @Serializable
 class TopRequest(
-    val offset: Int,
-    val limit: Int,
-    val top: String,
+    private val offset: Int,
+    private val limit: Int,
+    private val top: String,
 )
 
 @Serializable
